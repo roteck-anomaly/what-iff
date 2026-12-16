@@ -236,6 +236,73 @@ func TestLoadTurnRecall_ExtendedFetchesAllSources(t *testing.T) {
 	assert.Equal(t, models.AdditionalContextTypeFilePointer, r.retrieved[len(r.retrieved)-1].Type)
 }
 
+// ----[ Automatic memory visibility ]----\
+
+func TestPrefetchedMemoryContextVisibility(t *testing.T) {
+	// A first message can have a name line even when every search hit is private.
+	// The source chat alone cannot establish that the recipient is the owner's DM.
+	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New()}
+	private := &models.MemoryAudience{UserID: chat.UserID, PersonalityID: chat.PersonalityID, Visibility: models.MemoryVisibilityPrivate}
+	hidden := &models.Memory{ID: uuid.New(), ChatID: chat.ID, Scope: "Chat", Content: "Private fact", Audience: private}
+	name := userNameContextLine("Alex")
+	lines, live := prefetchedMemoryContext(chat, []string{name}, []*models.Memory{hidden})
+	require.Equal(t, []string{name}, lines)
+	require.Empty(t, live)
+
+	// Sandbox isolation takes precedence even when a fact is Public. The unlabelled
+	// fact belonging to this conversation still appears with one age warning.
+	chat.ContextScope = models.ContextScopeSandbox
+	public := &models.MemoryAudience{UserID: chat.UserID, PersonalityID: chat.PersonalityID, Visibility: models.MemoryVisibilityPublic}
+	outside := &models.Memory{ID: uuid.New(), ChatID: uuid.New(), Scope: "Chat", Content: "Different conversation", Audience: public}
+	own := &models.Memory{ID: uuid.New(), ChatID: chat.ID, Scope: "Chat", Content: "Original local fact"}
+	lines, live = prefetchedMemoryContext(chat, nil, []*models.Memory{outside, own, hidden})
+	require.Equal(t, []*models.Memory{own}, live)
+	require.Len(t, lines, 2)
+	require.Equal(t, memoryStalenessNote, lines[0])
+	require.Contains(t, lines[1], own.Content)
+}
+
+func TestLoadTurnRecall_ExtendedMemoryVisibility(t *testing.T) {
+	// Give a channel and its child thread separate grants. The same search returns
+	// both sets of facts and summaries, but only the thread is receiving this reply.
+	thread := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ContextDepth: depthPtr(models.ContextDepthExtended)}
+	channelOnly := &models.MemoryAudience{UserID: thread.UserID, PersonalityID: thread.PersonalityID, Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{uuid.New()}}
+	threadOnly := &models.MemoryAudience{UserID: thread.UserID, PersonalityID: thread.PersonalityID, Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{thread.ID}}
+	store := &fakeRetrievalStore{
+		memories: []*models.Memory{
+			{ID: uuid.New(), Scope: "User", Content: "Channel fact", Audience: channelOnly},
+			{ID: uuid.New(), Scope: "User", Content: "Thread fact", Audience: threadOnly},
+		},
+		summaries: []*models.Memory{
+			{ID: uuid.New(), ChatID: uuid.New(), ChatName: "Channel source", Content: "Channel summary", Audience: channelOnly},
+			{ID: uuid.New(), ChatID: uuid.New(), ChatName: "Thread source", Content: "Thread summary", Audience: threadOnly},
+		},
+	}
+	agent := extendedTestAgent(store, models.RetrievalPlan{ShouldEnrich: true, Query: "plans"})
+	message := &models.ChatMessage{ChatID: thread.ID, Message: "What are the plans?"}
+	progress := testMemoryProgress(&fakeProgressWriter{})
+	recall := agent.loadTurnRecall(context.Background(), progress, thread.UserID, message, thread)
+	require.False(t, recall.failed)
+	require.Equal(t, []*models.Memory{store.memories[1]}, recall.liveMemories)
+	require.Len(t, recall.retrieved, 1)
+	require.Equal(t, "summary:"+store.summaries[1].ChatID.String(), recall.retrieved[0].Ref)
+
+	// Check the live activity row and the snippets prepared for the message history.
+	// Even a source title or a handle to a hidden summary can reveal private context.
+	require.Len(t, progress.Entries(), 1)
+	output := progress.Entries()[0].Output
+	require.Contains(t, output, "Thread fact")
+	require.Contains(t, output, "Thread summary")
+	require.NotContains(t, output, "Channel")
+	require.NotContains(t, output, store.summaries[0].ChatID.String())
+	items := additionalContextItemsFromChatContext(&chatContext{memories: recall.memories, liveMemories: recall.liveMemories, retrievedItems: recall.retrieved})
+	require.Len(t, items, 2)
+	require.Equal(t, &store.memories[1].ID, items[0].MemoryID)
+	require.Equal(t, recall.retrieved[0], items[1])
+}
+
+// ------- /
+
 // The display row is "Load Context" only on a turn whose retrieval ran extended; every other turn
 // keeps "Load Memory", and the persisted row follows the same name as the live one.
 func TestLoadTurnRecall_ExtendedNamesTheRowLoadContext(t *testing.T) {

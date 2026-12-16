@@ -32,6 +32,19 @@ func sandboxedNote(what string) string {
 		"It can use only this conversation, the memories created in it and the files uploaded to it.", what)
 }
 
+// ReadableMemories gives automatic retrieval the same access check as Find Context.
+// Keep the search order and leave the original results untouched. In particular, a
+// rejected summary must be gone before its title, source chat ID or text is formatted.
+func ReadableMemories(chat *models.Chat, candidates []*models.Memory) []*models.Memory {
+	readable := make([]*models.Memory, 0, len(candidates))
+	for _, candidate := range candidates {
+		if memoryReadableBy(chat, candidate) {
+			readable = append(readable, candidate)
+		}
+	}
+	return readable
+}
+
 // memoryReadableBy applies the same restrictions to direct lookups, search hits and related
 // memories before their contents can reach either the answering model or a search distiller.
 func memoryReadableBy(chat *models.Chat, memory *models.Memory) bool {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/theimaginaryfoundation/what-iff/internal/agent/provider"
+	"github.com/theimaginaryfoundation/what-iff/internal/agent/tools"
 	"github.com/theimaginaryfoundation/what-iff/internal/datastore"
 	"github.com/theimaginaryfoundation/what-iff/internal/memoryutil"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
@@ -250,6 +251,24 @@ func firstUserNameLine(lines []string) string {
 	return ""
 }
 
+// ----[ Automatic memory retrieval ]----\
+
+// prefetchedMemoryContext builds both representations of a turn's memories from the
+// same permitted rows. The model and progress display use the text, while the turn
+// keeps the original rows for memory IDs, relevance and later context assembly.
+func prefetchedMemoryContext(chat *models.Chat, lines []string, candidates []*models.Memory) ([]string, []*models.Memory) {
+	// Preserve the first-turn name line. Add the age warning only when at least one
+	// fact can be shown, so a hidden result alone leaves no trace in the display.
+	readable := tools.ReadableMemories(chat, candidates)
+	if len(readable) > 0 {
+		lines = append(lines, memoryStalenessNote)
+	}
+	for _, memory := range readable {
+		lines = append(lines, formatMemoryForContext(memory))
+	}
+	return lines, readable
+}
+
 // getMemories prefetches the memories relevant to userMessage for one turn. A sandboxed chat gets
 // only the memories created in it (scoped in the retrieval SQL) and no user-name line. Once the
 // turn's own lines are built, a failed search returns them, and userNameLine, with the error, so a
@@ -295,17 +314,16 @@ func (a *Agent) getMemories(ctx context.Context, userID uuid.UUID, chatID uuid.U
 			return memories, nil, userNameLine, err
 		}
 
-		liveMemories = dbMemories
-		if len(dbMemories) > 0 {
-			memories = append(memories, memoryStalenessNote)
-		}
-		for _, dbMemory := range dbMemories {
-			memories = append(memories, formatMemoryForContext(dbMemory))
-		}
+		// Standard retrieval receives the destination as individual values. Use the
+		// exact account, chat, personality and sandbox scope that ran the search.
+		destination := &models.Chat{ID: chatID, UserID: userID, PersonalityID: personalityID, ContextScope: sandboxScope(sandboxed)}
+		memories, liveMemories = prefetchedMemoryContext(destination, memories, dbMemories)
 	}
 
 	return memories, liveMemories, userNameLine, nil
 }
+
+// ------- /
 
 func memoryWritePromptText() string {
 	return fmt.Sprintf("%s\n\n%s", memoryExtractionPrompt, memoryExtractionPostamble)

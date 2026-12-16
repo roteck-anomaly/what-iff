@@ -96,13 +96,15 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   A chat is seeded from its personality, then the account default, when it is created and is thread-local after (like its model); for a turn, an agent job's value wins, then the active mode's, then the chat's.
   A model's `reasoning_support` is derived from its provider and name, not stored.
 - **Memory scope versus provenance:** `Memory.scope` controls whether a record is retrieved as User, Chat/Thread, or Summary memory. Its optional `chat` edge records the source conversation and remains valid for User-scoped Global and Personality memories; it must not be used to infer a record's retrieval scope.
-- **Memory visibility in Find Context.** When a retrieved memory or summary carries a `Memory.Audience`, `tools.memoryReadableBy` checks the destination before returning the content or sending it for distillation.
+- **Memory visibility during retrieval.** Find Context and automatic retrieval use `tools.memoryReadableBy` to check each memory or summary against the destination chat.
+  Standard and extended retrieval filter fresh results before formatting memory text, showing progress or saving snippets on the new message.
+  Extended retrieval also checks each summary from another conversation before including its title, excerpt or source link.
   An audience can narrow existing access within the same account and personality, and a grant for a fact does not include the source messages in an origin lookup.
   The nullable `memories.audience` JSON column stores the visibility, personality ID and exact selected WhatIff chat IDs for a restricted memory.
   An unlabelled row keeps its existing scope rules.
   The datastore derives ownership from the memory row and leaves the owner DM ID unset until a verified binding is available.
   These settings are internal only.
-  Automatic context, merges, exports and imports do not yet enforce or preserve the full policy, so it is not ready for live privacy controls.
+  Replay of previously saved context, the current chat's own checkpoint, merges, exports and imports do not yet enforce or preserve the full policy, so it is not ready for live privacy controls.
 - **Sandboxed threads:** `Chat.context_scope` (`account`, the default, or `sandbox`; `models.ContextScope`, a string so later scopes can be added without a schema or API change) makes a thread a sandbox that cannot read anything outside itself and has a locked-down tool set.
   A thread is sandboxed when it is created (`POST /chat` with `context_scope: sandbox`, or a plugin creating one); it can leave the sandbox later but never enter one, since a thread that has read the account would carry what it read into the sandbox.
   A new sandbox starts with no MCP connectors and with every tool that is not `SandboxAllowed` (web search, page fetching, image generation, sub-agents, jobs, gallery sorting, plus any a build registers with `models.RegisterSandboxDefaultDisabledTool`) in its `disabled_tools`; the owner can tick the `SandboxDefaultOff` ones back on, while the `SandboxNever` ones (jobs, gallery sorting) are refused whatever the list says, and a catalog tool that declares no `SandboxPolicy` is never offered in a sandbox.

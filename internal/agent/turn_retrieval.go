@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/theimaginaryfoundation/what-iff/internal/agent/provider"
+	"github.com/theimaginaryfoundation/what-iff/internal/agent/tools"
 	"github.com/theimaginaryfoundation/what-iff/internal/metering"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 	"github.com/theimaginaryfoundation/what-iff/internal/telemetry"
@@ -204,13 +205,8 @@ func (a *Agent) loadExtendedRecall(ctx context.Context, progress *memoryLoadProg
 			a.logger.Info("related memories failed; proceeding without memories", zap.String("chat_id", chat.ID.String()), zap.Error(err))
 			r.failed = true
 		} else {
-			r.liveMemories = dbMemories
-			if len(dbMemories) > 0 {
-				r.memories = append(r.memories, memoryStalenessNote)
-			}
-			for _, m := range dbMemories {
-				r.memories = append(r.memories, formatMemoryForContext(m))
-			}
+			// Extended retrieval uses the same visibility rules and display text as Standard.
+			r.memories, r.liveMemories = prefetchedMemoryContext(chat, r.memories, dbMemories)
 		}
 	}
 	if r.failed {
@@ -437,11 +433,13 @@ func (a *Agent) startSummaryRetrieval(ctx context.Context, userID uuid.UUID, cha
 			return nil
 		}
 		out := make([]models.AdditionalContextItem, 0, len(sums))
-		for _, m := range sums {
-			if m == nil || m.ChatID == uuid.Nil || strings.TrimSpace(m.Content) == "" {
+		// A summary has its own audience. Check it against the conversation receiving
+		// the reply before building a snippet or a link back to the source.
+		for _, summary := range tools.ReadableMemories(chat, sums) {
+			if summary.ChatID == uuid.Nil || strings.TrimSpace(summary.Content) == "" {
 				continue
 			}
-			out = append(out, summaryContextItem(m, budget.SummarySnippetRunes, time.Now()))
+			out = append(out, summaryContextItem(summary, budget.SummarySnippetRunes, time.Now()))
 		}
 		return out
 	})
