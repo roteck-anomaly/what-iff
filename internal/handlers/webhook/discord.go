@@ -273,20 +273,20 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			// Use the agent's effort mapping, including any administrator override. An always-on model
-			// excludes Off. A toggle model exposes only Off and Medium (On). Custom connections have
-			// no verified controls in WhatIff's background model picker.
+			// excludes Off. A toggle model exposes only Off and Medium (On). The Anthropic preset
+			// applies Claude effort on all three paths. Generic connection adapters skip this step.
 			efforts := []models.ReasoningEffort{}
 			tiers := []models.UtilityServiceTier{}
-			if model.ConnectionID == nil {
+			if model.ConnectionID == nil || model.Provider == string(models.ModelProviderAnthropic) {
 				for _, effort := range models.ReasoningEfforts {
 					if models.EffectiveReasoningEffort(model.ReasoningSupport, effort) == effort {
 						efforts = append(efforts, effort)
 					}
 				}
-				// Only the native Responses route passes a service tier to a utility call.
-				if models.UsesOpenAIResponsesAPI(model.Provider, model.Name) {
-					tiers = append(tiers, models.UtilityServiceTierPriority, models.UtilityServiceTierFlex)
-				}
+			}
+			// Only the native Responses route passes a service tier to a utility call.
+			if model.ConnectionID == nil && models.UsesOpenAIResponsesAPI(model.Provider, model.Name) {
+				tiers = append(tiers, models.UtilityServiceTierPriority, models.UtilityServiceTierFlex)
 			}
 			choices = append(choices, map[string]any{
 				"id": model.ID, "name": model.Name, "provider": model.Provider, "connection": model.ConnectionName, "vision": model.VisionSupport,

@@ -345,6 +345,7 @@ func (fixture *discordFixture) ListModelsForUser(context.Context, uuid.UUID) ([]
 		{Name: "always", Provider: "anthropic", ReasoningSupport: models.ReasoningSupportAlways},
 		{Name: "plain", Provider: "google", ReasoningSupport: models.ReasoningSupportNone},
 		{Name: "gpt-5", Provider: "openai", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportOptional},
+		{Name: "claude-sonnet-5-5", Provider: "anthropic", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportAlways},
 		{Name: "removed", Deleted: true}, {Name: "voice", Kind: models.ModelKindSpeech},
 	}, nil
 }
@@ -404,8 +405,8 @@ func TestSignedDiscordDispatch(t *testing.T) {
 				} `json:"models"`
 			}
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &catalog))
-			require.Len(t, catalog.Models, 5)
-			for index, expected := range [][]string{{"off", "low", "medium", "high"}, {"off", "medium"}, {"low", "medium", "high"}, {}, {}} {
+			require.Len(t, catalog.Models, 6)
+			for index, expected := range [][]string{{"off", "low", "medium", "high"}, {"off", "medium"}, {"low", "medium", "high"}, {}, {}, {"low", "medium", "high"}} {
 				require.Equal(t, expected, catalog.Models[index].Efforts)
 				require.Equal(t, []int{512, 1024, 2048, 4096, 8192, 16384, 32768}, catalog.Models[index].Limits)
 				if index == 0 {
