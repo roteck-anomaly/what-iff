@@ -19,6 +19,7 @@ type DiscordTask struct {
 // is separate from the route so even an owner speaking in a guild gets no DM grant.
 // Copying a chat to another account, personality or thread cannot transfer access.
 type VerifiedDiscordTurn struct {
+	Remember                               *bool
 	Task                                   DiscordTask
 	Utilities                              []UtilityModelSetting
 	Timezone                               string

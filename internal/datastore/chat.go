@@ -672,7 +672,7 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 		// thread's messages or write copies into the receiving sandbox.
 		turn := *binding
 		chatModel.DiscordTurn = &turn
-		if len(turn.PairedChats) > 1 {
+		if len(turn.PairedChats) > 1 && (turn.Remember == nil || *turn.Remember) {
 			facts, err := d.DiscordMemories(ctx, &turn, chatModel, 0)
 			if err != nil {
 				return nil, err

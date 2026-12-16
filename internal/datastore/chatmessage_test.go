@@ -1387,5 +1387,36 @@ func TestPairedDiscordSharing(t *testing.T) {
 		require.Equal(t, visibility != models.MemoryVisibilityLocal, len(load(0)) == 1)
 		require.Equal(t, visibility == models.MemoryVisibilityRestricted || visibility == models.MemoryVisibilityPublic, len(load(2)) == 1)
 		require.Empty(t, load(1))
+		disabled := false
+		pairing.Remember = &disabled
+		require.Empty(t, load(0))
+		require.Empty(t, load(2))
+		pairing.Remember = nil
 	}
+	// A preview changes no rows. Ignore starred facts, future dates and unpaired sandboxes and reject a stale confirmation.
+	starred, err := store.CreateMemory(ctx, userID, models.Memory{Content: "keep this", ChatID: ids[1], Scope: "Chat", Starred: true}, nil, personalityID)
+	require.NoError(t, err)
+	later := time.Now().Add(time.Hour)
+	count, _, err := store.ArchiveDiscordFacts(ctx, &pairing, &later, "")
+	require.NoError(t, err)
+	require.Zero(t, count)
+	count, revision, err := store.ArchiveDiscordFacts(ctx, &pairing, nil, "")
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	_, err = store.CreateMemory(ctx, userID, models.Memory{Content: "new fact", ChatID: ids[1], Scope: "Chat"}, nil, personalityID)
+	require.NoError(t, err)
+	_, _, err = store.ArchiveDiscordFacts(ctx, &pairing, nil, revision)
+	require.ErrorIs(t, err, ErrOwnerDMRejected)
+	count, revision, err = store.ArchiveDiscordFacts(ctx, &pairing, nil, "")
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	count, _, err = store.ArchiveDiscordFacts(ctx, &pairing, nil, revision)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	remaining, err := store.DiscordMemories(ctx, &pairing, nil, 0)
+	require.NoError(t, err)
+	require.Len(t, remaining, 1)
+	require.Equal(t, starred.ID, remaining[0].ID)
+	_, _, err = store.ArchiveDiscordFacts(ctx, &pairing, nil, revision)
+	require.ErrorIs(t, err, ErrOwnerDMRejected)
 }

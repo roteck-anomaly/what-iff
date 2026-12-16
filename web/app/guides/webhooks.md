@@ -82,7 +82,7 @@ curl -s -X POST "$WHATIFF_API/webhooks/chat/$CHAT_ID/messages" \
 
 You can also send `"client_timezone": "Europe/London"` so the personality sees times in your timezone.
 
-Use `owner_dm` only with a Discord bridge paired by your server operator. The bridge signs each message. A paired thread rejects other webhook sends. Anyone with **Read threads** can still read its messages. A paired Discord bridge can pass facts you explicitly share to another paired conversation. It cannot use that permission to read the original messages. If you enable picture delivery in the bridge, it can also fetch images produced by its own signed exchange. Files opened only for reference stay in WhatIff.
+Use `owner_dm` only with a Discord bridge paired by your server operator. The bridge signs each message. A paired thread rejects other webhook sends. Anyone with **Read threads** can still read its messages. A paired Discord bridge can pass facts you explicitly share to another paired conversation. It cannot use that permission to read the original messages. If you enable picture delivery in the bridge, it can also fetch images produced by its own signed exchange. Files opened only for reference stay in WhatIff. An owner can also archive unstarred facts in the paired threads after reviewing the count. Restore them from Archived. Messages and notes remain in the threads.
 
 A `user` message answers like this:
 

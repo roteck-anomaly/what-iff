@@ -3,6 +3,7 @@
 ## Role
 
 - `discord_memory.go` limits the editor and approved sharing to active Chat-scoped facts in paired sandboxes.
+  Archive confirmation checks unstarred facts against the preview inside a transaction.
   An edit must match the current row revision and every grant must belong to the pairing.
 
 - Only protected.json carries labelled facts in a memory ZIP.

@@ -23,6 +23,9 @@ import (
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
+	Remember      *bool                        `json:"remember"`
+	Since         *time.Time                   `json:"since"`
+	Revision      string                       `json:"revision"`
 	JobID         uuid.UUID                    `json:"job_id"`
 	ResultID      uuid.UUID                    `json:"result_id"`
 	Task          models.DiscordTask           `json:"task"`
@@ -111,7 +114,7 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if request.Action == "message" {
-		turn.Task, turn.Utilities, turn.Timezone = request.Task, request.Utilities, request.Timezone
+		turn.Task, turn.Utilities, turn.Timezone, turn.Remember = request.Task, request.Utilities, request.Timezone, request.Remember
 		roles := make(map[models.UtilityRole]bool)
 		for _, choice := range turn.Utilities {
 			if (choice.Role != models.UtilityRoleSimple && choice.Role != models.UtilityRoleMemory && choice.Role != models.UtilityRoleMemoryMerge) ||
@@ -213,6 +216,14 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch request.Action {
+	case "archive":
+		// A preview carries no revision. The confirmation must match the same set of facts and versions.
+		count, revision, err := h.provider.ArchiveDiscordFacts(ctx, turn, request.Since, request.Revision)
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the facts before archiving", nil)
+			return
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"count": count, "revision": revision})
 	case "save":
 		if request.Edit == nil || h.provider.SetDiscordMemoryAudience(ctx, turn, *request.Edit) != nil {
 			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the memory and check its destinations", nil)

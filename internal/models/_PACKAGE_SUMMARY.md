@@ -2,7 +2,7 @@
 
 ## Role
 
-- `VerifiedDiscordTurn` carries one event, approved destinations, transient attachments and per-task model choices outside JSON snapshots.
+- `VerifiedDiscordTurn` carries one event, approved destinations, transient attachments, the memory switch and per-task model choices outside JSON snapshots.
 
 - `ArchivedAudience` keeps the visibility, scope, pin and selected conversation IDs together in protected memory exports without a live DM proof.
 

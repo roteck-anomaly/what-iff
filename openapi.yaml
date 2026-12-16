@@ -8712,7 +8712,10 @@ paths:
               type: object
               required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
               properties:
-                action: {type: string, enum: [message, list, save, think, models, media]}
+                action: {type: string, enum: [message, list, save, think, models, media, archive]}
+                remember: {type: boolean, description: Enable ordinary fact recall and saving for this turn.}
+                since: {type: string, format: date-time, description: Inclusive creation time for an archive preview or confirmation.}
+                revision: {type: string, description: Omit to preview. Supply the resulting revision to archive unchanged facts.}
                 job_id: {type: string, format: uuid}
                 result_id: {type: string, format: uuid}
                 timestamp: {type: integer, format: int64}

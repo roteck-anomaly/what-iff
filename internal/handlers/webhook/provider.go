@@ -10,6 +10,7 @@ import (
 )
 
 type Provider interface {
+	ArchiveDiscordFacts(ctx context.Context, pairing *models.VerifiedDiscordTurn, since *time.Time, revision string) (int, string, error)
 	ListModelsForUser(ctx context.Context, userID uuid.UUID) ([]*models.Model, error)
 	GetChat(ctx context.Context, userID, chatID uuid.UUID) (*models.Chat, error)
 	IsExternalRelayChat(ctx context.Context, userID, chatID uuid.UUID) (bool, error)

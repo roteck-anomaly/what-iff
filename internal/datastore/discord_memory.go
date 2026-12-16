@@ -2,8 +2,12 @@ package datastore
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/theimaginaryfoundation/what-iff/ent"
 	"github.com/theimaginaryfoundation/what-iff/ent/chat"
 	"github.com/theimaginaryfoundation/what-iff/ent/memory"
@@ -80,4 +84,54 @@ func (d *Datastore) SetDiscordMemoryAudience(ctx context.Context, pairing *model
 		return rollbackWith(tx, d.logger, err)
 	}
 	return tx.Commit()
+}
+
+// ArchiveDiscordFacts previews or archives the unstarred facts in one operator pairing.
+// A confirmation can only act on the exact versions shown in the preview. There is no
+// delete step. The owner can reactivate the rows in WhatIff's ordinary Archived view.
+func (d *Datastore) ArchiveDiscordFacts(ctx context.Context, pairing *models.VerifiedDiscordTurn, since *time.Time, revision string) (int, string, error) {
+	tx, err := d.dbClient.Tx(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	defer tx.Rollback()
+	query := discordFacts(tx.Client(), pairing).Where(memory.Starred(false))
+	if since != nil {
+		query.Where(memory.CreatedAtGTE(*since))
+	}
+	// Select only IDs, revisions and audience ownership. Never return the fact text in a Discord command.
+	if revision != "" {
+		query.Modify(lockRowsForUpdate)
+	}
+	rows, err := query.Order(ent.Asc(memory.FieldID)).Select(memory.FieldID, memory.FieldUpdatedAt, memory.FieldAudience).All(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	digest := sha256.New()
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		if row.Audience != nil && row.Audience.PersonalityID != pairing.PersonalityID {
+			continue
+		}
+		digest.Write(row.ID[:])
+		digest.Write([]byte(row.UpdatedAt.UTC().Format(time.RFC3339Nano)))
+		ids = append(ids, row.ID)
+	}
+	current := hex.EncodeToString(digest.Sum(nil))
+	if revision == "" {
+		return len(ids), current, nil
+	}
+	if revision != current || len(ids) == 0 {
+		return 0, "", ErrOwnerDMRejected
+	}
+	// Row locks and a single transaction keep a concurrent edit or failure from partially applying a confirmation.
+	count, err := tx.Memory.Update().Where(memory.IDIn(ids...), memory.StatusEQ(memory.StatusActive), memory.Starred(false)).
+		SetStatus(memory.StatusInactive).SetUpdatedAt(time.Now().UTC()).Save(ctx)
+	if err != nil {
+		return 0, "", err
+	}
+	if count != len(ids) {
+		return 0, "", ErrOwnerDMRejected
+	}
+	return count, current, tx.Commit()
 }

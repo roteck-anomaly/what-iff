@@ -765,7 +765,8 @@ func (a *Agent) HandleUserMessage(ctx context.Context, request models.ChatMessag
 		if turn.Timezone != "" {
 			ctx = context.WithValue(ctx, middleware.ClientTimezoneKey, turn.Timezone)
 		}
-		request.TurnOptions = &models.TurnOptions{ModelID: turn.Task.ModelID, MaxOutputTokens: turn.Task.MaxOutputTokens}
+		// A quiet channel uses the standard per-turn memory switches. A transcript remains in its own sandbox.
+		request.TurnOptions = &models.TurnOptions{ModelID: turn.Task.ModelID, MaxOutputTokens: turn.Task.MaxOutputTokens, MemoryRecall: turn.Remember, MemorySave: turn.Remember}
 		for _, choice := range turn.Utilities {
 			choice.Scope = models.UtilityScopeAccount
 			if _, err := a.turnModel(ctx, userID, *choice.ModelID); err != nil {

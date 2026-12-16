@@ -13311,7 +13311,16 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "save" | "think" | "models" | "media";
+                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive";
+                        /** @description Enable ordinary fact recall and saving for this turn. */
+                        remember?: boolean;
+                        /**
+                         * Format: date-time
+                         * @description Inclusive creation time for an archive preview or confirmation.
+                         */
+                        since?: string;
+                        /** @description Omit to preview. Supply the resulting revision to archive unchanged facts. */
+                        revision?: string;
                         /** Format: uuid */
                         job_id?: string;
                         /** Format: uuid */

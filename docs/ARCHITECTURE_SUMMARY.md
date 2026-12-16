@@ -110,6 +110,7 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   A normal send, history read or retry cannot reconstruct the pairing from a thread ID.
   See [the webhook pairing contract](integrations.md#verified-owner-dms).
   Discord reply pictures require the original signed destination, deterministic event ID, job and assistant result.
+  A revision-checked owner operation can archive unstarred paired facts.
   The signed Discord editor can grant a fact to another paired sandbox of the same personality.
   The bridge passes only approved facts as transient user input after checking the current event.
   Sandbox queries, tools, summaries, files and source messages stay confined to their original chat.
