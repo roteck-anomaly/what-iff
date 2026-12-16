@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ const discordOutputLimit = 32768
 type discordRequest struct {
 	IncludeAssignments  bool                         `json:"include_assignments,omitempty"`
 	ImageModel          string                       `json:"image_model,omitempty"`
+	ImagePermissions    map[uuid.UUID]*bool          `json:"image_permissions,omitempty"`
 	Prompts             *models.DiscordPrompts       `json:"prompts,omitempty"`
 	SetupName           string                       `json:"setup_name,omitempty"`
 	SetupPrompt         string                       `json:"setup_prompt,omitempty"`
@@ -269,6 +271,26 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch request.Action {
+	case "save_image_permissions":
+		// Only the signed owner route can change sandbox tools. Accept explicit
+		// switches for current destinations, never a replacement disabled-tools list.
+		if len(request.ImagePermissions) == 0 || len(request.ImagePermissions) > len(paired) {
+			deny()
+			return
+		}
+		changes := make(map[uuid.UUID]bool, len(request.ImagePermissions))
+		for destination, enabled := range request.ImagePermissions {
+			if enabled == nil || !slices.Contains(paired, destination) {
+				deny()
+				return
+			}
+			changes[destination] = *enabled
+		}
+		if err := h.provider.SaveDiscordImagePermissions(ctx, turn, changes); err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the bot before editing image generation", nil)
+			return
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
 	case "prompts", "save_prompts":
 		// The signed DM binding supplies both IDs. A form cannot redirect a
 		// scratchpad edit to a different conversation or personality.

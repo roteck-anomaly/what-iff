@@ -26,6 +26,58 @@ func ownerScratchpadHash(userID, chatID, personalityID uuid.UUID, text string) s
 	return contentHash("owner-dm:" + userID.String() + chatID.String() + personalityID.String() + text)
 }
 
+// SaveDiscordImagePermissions changes only the image tool in the selected
+// sandboxes. A draft contains just switches that moved, so the expected
+// value of each switch is the opposite of the requested value.
+func (d *Datastore) SaveDiscordImagePermissions(ctx context.Context, pairing *models.VerifiedDiscordTurn, changes map[uuid.UUID]bool) error {
+	const imageTool = "generate_image"
+	transaction, err := d.dbClient.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer transaction.Rollback()
+
+	// Lock in a consistent order so overlapping edits cannot take the same
+	// two rows in reverse order. Exclude archived, detached and foreign chats.
+	destinations := make([]uuid.UUID, 0, len(changes))
+	for destination := range changes {
+		if !slices.Contains(pairing.PairedChats, destination) {
+			return ErrOwnerDMRejected
+		}
+		destinations = append(destinations, destination)
+	}
+	sandboxes, err := transaction.Chat.Query().Where(chat.IDIn(destinations...), chat.HasOwnerWith(user.ID(pairing.UserID)),
+		chat.HasPersonalityWith(personality.ID(pairing.PersonalityID), personality.HasUserWith(user.ID(pairing.UserID))),
+		chat.ContextScopeEQ(chat.ContextScopeSandbox), chat.Archived(false)).
+		Order(ent.Asc(chat.FieldID)).Select(chat.FieldID, chat.FieldDisabledTools).Modify(lockRowForUpdate).All(ctx)
+	if err != nil {
+		return err
+	}
+	if len(sandboxes) != len(changes) {
+		return ErrOwnerDMRejected
+	}
+	for _, sandbox := range sandboxes {
+		// Read the current list under lock. Preserve unrelated tool edits and
+		// roll back the entire selection if any switch has changed elsewhere.
+		external, err := externalRelayChat(ctx, transaction.Client(), pairing.UserID, sandbox.ID)
+		enabled := changes[sandbox.ID]
+		alreadyEnabled := !slices.Contains(sandbox.DisabledTools, imageTool)
+		if err != nil || external || enabled == alreadyEnabled {
+			return ErrOwnerDMRejected
+		}
+		disabled := sandbox.DisabledTools
+		if enabled {
+			disabled = slices.DeleteFunc(disabled, func(name string) bool { return name == imageTool })
+		} else {
+			disabled = append(disabled, imageTool)
+		}
+		if err := transaction.Chat.UpdateOneID(sandbox.ID).SetDisabledTools(disabled).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return transaction.Commit()
+}
+
 // DiscordPrompts reads or edits only the three fields displayed by the paired
 // operator. Lock the DM before its personality, just as a sandbox writer does.
 // Keep the prompt history, note provenance and edit in the same transaction.

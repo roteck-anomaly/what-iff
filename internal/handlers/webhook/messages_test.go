@@ -324,8 +324,14 @@ func TestOwnerDMProof(t *testing.T) {
 type discordFixture struct {
 	*mockProvider
 	storage.FileStore
-	chat *models.Chat
-	keys []string
+	chat         *models.Chat
+	keys         []string
+	imageChanges map[uuid.UUID]bool
+}
+
+func (fixture *discordFixture) SaveDiscordImagePermissions(_ context.Context, _ *models.VerifiedDiscordTurn, changes map[uuid.UUID]bool) error {
+	fixture.imageChanges = changes
+	return nil
 }
 
 func (fixture *discordFixture) GetChat(context.Context, uuid.UUID, uuid.UUID) (*models.Chat, error) {
@@ -441,6 +447,22 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event := discordRequest{Action: "message", Timestamp: time.Now().Unix(), UserID: testOwner, PersonalityID: binding.PersonalityID,
 		OwnerID: 11, BotID: 22, ChannelID: 55, GuildID: 44, AuthorID: 11, MessageID: 66, Message: "hello"}
 	channel := binding.Channels[0].ThreadID
+	// A valid signature on a guild message cannot authorize a tool change.
+	// Only an explicit boolean on the owner route may target a paired sandbox.
+	enabled := true
+	permissions := event
+	permissions.Action = "save_image_permissions"
+	permissions.ImagePermissions = map[uuid.UUID]*bool{channel: &enabled}
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, permissions, false))
+	permissions.GuildID, permissions.ChannelID = 0, 33
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, permissions, true))
+	require.Nil(t, fixture.imageChanges)
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, permissions, false))
+	require.Equal(t, map[uuid.UUID]bool{channel: true}, fixture.imageChanges)
+	for _, changes := range []map[uuid.UUID]*bool{{}, {channel: nil}, {uuid.New(): &enabled}} {
+		permissions.ImagePermissions = changes
+		require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, permissions, false))
+	}
 	for _, action := range []string{"new_personality", "new_sandbox", "prompts", "save_prompts", "list_archived", "archive_memory", "restore_memory", "delete_memory"} {
 		event.Action = action
 		require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))

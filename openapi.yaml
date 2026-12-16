@@ -8735,7 +8735,7 @@ paths:
               type: object
               required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
               properties:
-                action: {type: string, enum: [message, list, list_archived, save, archive_memory, restore_memory, delete_memory, think, models, media, archive, providers, provider_models, save_provider_models, provider_settings, add_provider, replace_provider_key, remove_provider, new_personality, new_sandbox, prompts, save_prompts]}
+                action: {type: string, enum: [message, list, list_archived, save, archive_memory, restore_memory, delete_memory, think, models, media, archive, providers, provider_models, save_provider_models, provider_settings, add_provider, replace_provider_key, remove_provider, new_personality, new_sandbox, prompts, save_prompts, save_image_permissions]}
                 setup_name: {type: string, maxLength: 100}
                 setup_prompt: {type: string, maxLength: 25000}
                 setup_personality_id: {type: string, format: uuid}
@@ -8765,6 +8765,11 @@ paths:
                 include_output_limits: {type: boolean, description: On models requests only. Read explicit output limits from account connections.}
                 include_assignments: {type: boolean, description: On models requests return assignments with inherited defaults by task and channel plus the available image_models and image_enabled sandbox IDs.}
                 image_model: {type: string, maxLength: 200, pattern: '^image:', description: Exact ID from assignments.image_models for this message only. Does not grant tool access.}
+                image_permissions:
+                  type: object
+                  minProperties: 1
+                  additionalProperties: {type: boolean}
+                  description: Signed owner save_image_permissions only. Map changed sandbox UUIDs from assignments.image_permissions to their new image generation switches.
                 remember: {type: boolean, description: Enable ordinary fact recall and saving for this turn.}
                 memory_public: {type: boolean, description: Signed owner DM message only. Permit public recall for an explicitly requested fact on this turn.}
                 memory_channels:

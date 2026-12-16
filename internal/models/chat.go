@@ -31,6 +31,9 @@ type DiscordAssignments struct {
 	Channels     map[uuid.UUID]string `json:"channels"`
 	ImageModels  []DiscordImageModel  `json:"image_models"`
 	ImageEnabled []uuid.UUID          `json:"image_enabled"`
+	// Omit inaccessible sandboxes from the editor. An explicit false means
+	// the owner can enable the tool here, while a missing entry cannot be edited.
+	ImagePermissions map[uuid.UUID]bool `json:"image_permissions"`
 }
 
 type DiscordImageModel struct {

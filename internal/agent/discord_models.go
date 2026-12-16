@@ -17,7 +17,7 @@ import (
 func (a *Agent) DiscordModelAssignments(ctx context.Context, chat *models.Chat, paired []uuid.UUID) models.DiscordAssignments {
 	result := models.DiscordAssignments{
 		Defaults: make(map[string]string), Channels: make(map[uuid.UUID]string),
-		ImageModels: []models.DiscordImageModel{}, ImageEnabled: []uuid.UUID{},
+		ImageModels: []models.DiscordImageModel{}, ImageEnabled: []uuid.UUID{}, ImagePermissions: make(map[uuid.UUID]bool),
 	}
 
 	// A DM and each channel can use a different sandbox model. A missing or
@@ -32,7 +32,10 @@ func (a *Agent) DiscordModelAssignments(ctx context.Context, chat *models.Chat, 
 			}
 			destination = channel
 		}
-		if !slices.Contains(destination.DisabledTools, tools.GenerateImageToolSpec.Name) {
+		// Keep the enabled list for earlier bridge versions. The editor needs
+		// a positive record of every readable destination, including those off.
+		result.ImagePermissions[id] = !slices.Contains(destination.DisabledTools, tools.GenerateImageToolSpec.Name)
+		if result.ImagePermissions[id] {
 			result.ImageEnabled = append(result.ImageEnabled, id)
 		}
 		resolved := a.resolveModelForChat(ctx, destination)

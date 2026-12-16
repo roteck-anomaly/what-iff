@@ -120,6 +120,7 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   Discord messages may choose a loop and depth for one turn and receive token counts for estimating model spending.
   The signed owner catalog resolves model defaults for each sandbox, background tasks and usable image generators without generating content.
   Discord can pin a generator for one turn without enabling the tool or changing account settings.
+  A separate signed owner action changes the image tool in selected paired sandboxes together, preserving all other tools.
   Summary and scratchpad overrides inherit the memory selection independently and share a verified request when their settings match.
   The signed Discord editor can grant a fact to another paired sandbox of the same personality.
   The memory tool in a verified owner DM can set the same permissions on new and existing DM facts.

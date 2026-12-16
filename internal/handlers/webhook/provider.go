@@ -10,6 +10,7 @@ import (
 )
 
 type Provider interface {
+	SaveDiscordImagePermissions(ctx context.Context, pairing *models.VerifiedDiscordTurn, changes map[uuid.UUID]bool) error
 	DiscordPrompts(ctx context.Context, userID, chatID, personalityID uuid.UUID, edit *models.DiscordPrompts) (*models.DiscordPrompts, error)
 	CreatePersonality(ctx context.Context, userID uuid.UUID, personality models.Personality) (*models.Personality, error)
 	CreateChat(ctx context.Context, userID uuid.UUID, chat models.Chat) (*models.Chat, error)

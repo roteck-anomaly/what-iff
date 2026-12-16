@@ -8,6 +8,7 @@
   The signed turn can also override loop and context depth while the sandbox retrieval boundary stays intact.
   Its context snapshot records the provider counts for each model call.
   `DiscordModelAssignments` resolves chat and utility defaults and authorized image engines for the paired owner.
+  It reports the image tool switch only for accessible paired sandboxes.
   An explicit image choice applies only to the matching turn's image tool and cannot switch vendors on failure.
   Model overrides use the normal turn checks and pin utility choices to that request only.
 

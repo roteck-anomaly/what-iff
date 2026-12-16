@@ -6,6 +6,7 @@
   Only owner messages may request public memory access or name specific paired Discord IDs, which the handler resolves to sandbox IDs before dispatch.
   The media operation restricts relay downloads to images produced by the matching event and job.
   Only the owner route accepts archive, editor, model catalog and stateless planning operations.
+  `save_image_permissions` accepts explicit changes to the image tool only for current paired sandbox IDs.
   The owner can page through archived facts separately from active ones.
   Single archive, restore and delete require the selected fact ID and timestamp independently of the bulk archive preview.
   The owner-only `providers`, `provider_models` and `save_provider_models` actions use the account-key deployment's connection handler and reject writes on read operations.

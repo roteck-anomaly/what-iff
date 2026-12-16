@@ -13334,7 +13334,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "list_archived" | "save" | "archive_memory" | "restore_memory" | "delete_memory" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts";
+                        action: "message" | "list" | "list_archived" | "save" | "archive_memory" | "restore_memory" | "delete_memory" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts" | "save_image_permissions";
                         setup_name?: string;
                         setup_prompt?: string;
                         /** Format: uuid */
@@ -13372,6 +13372,10 @@ export interface paths {
                         include_assignments?: boolean;
                         /** @description Exact ID from assignments.image_models for this message only. Does not grant tool access. */
                         image_model?: string;
+                        /** @description Signed owner save_image_permissions only. Map changed sandbox UUIDs from assignments.image_permissions to their new image generation switches. */
+                        image_permissions?: {
+                            [key: string]: boolean;
+                        };
                         /** @description Enable ordinary fact recall and saving for this turn. */
                         remember?: boolean;
                         /** @description Signed owner DM message only. Permit public recall for an explicitly requested fact on this turn. */

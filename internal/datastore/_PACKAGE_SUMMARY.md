@@ -11,6 +11,7 @@
   An edit must match the current row revision and every grant must belong to the pairing.
   `memorysave_integration_test.go` exercises owner DM saves and visibility edits against the same store used by the editor.
 
+- `SaveDiscordImagePermissions` locks the changed paired sandboxes together and updates only the image tool after checking ownership and the original switch states.
 - `DiscordPrompts` locks the active sandbox and its personality before comparing the draft revision.
   The operator's private note is bound to that exact owner DM and cannot authorize a shared note.
 

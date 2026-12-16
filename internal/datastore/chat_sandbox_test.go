@@ -12,6 +12,38 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 )
 
+func TestDiscordImagePermissions(t *testing.T) {
+	ctx := context.Background()
+	fixture := newDiscordFixture(t)
+	store := fixture.ds
+	channel := uuid.New()
+	createTestChat(t, store, channel, fixture.owner)
+	pairing := &models.VerifiedDiscordTurn{UserID: fixture.owner, ChatID: fixture.chat, PersonalityID: fixture.persona, PairedChats: []uuid.UUID{fixture.chat, channel}}
+	for _, destination := range pairing.PairedChats {
+		require.NoError(t, store.dbClient.Chat.UpdateOneID(destination).SetPersonalityID(fixture.persona).SetContextScope(entchat.ContextScopeSandbox).
+			SetDisabledTools([]string{"web_search", "generate_image"}).Exec(ctx))
+	}
+	// A private opt-in leaves the server disabled. Neither a stale switch
+	// nor an unknown destination may partially apply the other switch.
+	require.NoError(t, store.SaveDiscordImagePermissions(ctx, pairing, map[uuid.UUID]bool{fixture.chat: true}))
+	require.Error(t, store.SaveDiscordImagePermissions(ctx, pairing, map[uuid.UUID]bool{fixture.chat: true, channel: true}))
+	require.Error(t, store.SaveDiscordImagePermissions(ctx, pairing, map[uuid.UUID]bool{uuid.New(): true}))
+	require.Equal(t, []string{"web_search"}, store.dbClient.Chat.GetX(ctx, fixture.chat).DisabledTools)
+	require.Equal(t, []string{"web_search", "generate_image"}, store.dbClient.Chat.GetX(ctx, channel).DisabledTools)
+	require.NoError(t, store.SaveDiscordImagePermissions(ctx, pairing, map[uuid.UUID]bool{fixture.chat: false, channel: true}))
+	require.Equal(t, []string{"web_search", "generate_image"}, store.dbClient.Chat.GetX(ctx, fixture.chat).DisabledTools)
+	require.Equal(t, []string{"web_search"}, store.dbClient.Chat.GetX(ctx, channel).DisabledTools)
+
+	// A destination must remain an active sandbox for this owner and personality.
+	pairing.UserID = fixture.other
+	require.Error(t, store.SaveDiscordImagePermissions(ctx, pairing, map[uuid.UUID]bool{channel: false}))
+	pairing.UserID = fixture.owner
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(channel).SetArchived(true).Exec(ctx))
+	require.Error(t, store.SaveDiscordImagePermissions(ctx, pairing, map[uuid.UUID]bool{channel: false}))
+	fixture.binding(t, fixture.bot(t).ID, "external")
+	require.Error(t, store.SaveDiscordImagePermissions(ctx, pairing, map[uuid.UUID]bool{fixture.chat: true}))
+}
+
 func TestDiscordPromptsKeepOwnerNotesInThePairedDM(t *testing.T) {
 	ctx := context.Background()
 	store, cleanup := newTestDatastore(t, createMemoryImportTestSchema, alterChatsTableForAgentJobTests, createPersonalityPromptChangeTestSchema)
