@@ -7,6 +7,8 @@
   Only the owner route accepts archive, editor, model catalog and stateless planning operations.
   The owner-only `providers`, `provider_models` and `save_provider_models` actions use the account-key deployment's connection handler and reject writes on read operations.
   Provider settings and changes use a separate owner-only dispatch with a write-only payload and no credentials in the response.
+  A signed owner can create a personality or a sandbox, read the bot prompts and submit a revision-checked edit.
+  A signed reply and a stateless decision can report provider token counts without the context manifest.
   The catalog lists effective reasoning choices, utility service tiers and bridge output presets without exposing connection credentials.
   Only an explicit `include_output_limits` catalog read contacts configured providers for output maxima.
 

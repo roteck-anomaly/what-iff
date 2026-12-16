@@ -24,8 +24,13 @@ func (a *Agent) resolveTurnSettings(ctx context.Context, chatCtx *chatContext, m
 		// Change only the copy used for this turn. Never persist a bridge
 		// override into the personality, the account or the chat defaults.
 		values := chatCtx.chat.TurnSettingValues
-		if turn := chatCtx.chat.DiscordTurn; turn != nil && turn.Task.ReasoningEffort != "" {
-			values.ReasoningEffort = &turn.Task.ReasoningEffort
+		if turn := chatCtx.chat.DiscordTurn; turn != nil {
+			if turn.Task.ReasoningEffort != "" {
+				values.ReasoningEffort = &turn.Task.ReasoningEffort
+			}
+			if turn.Matches(chatCtx.chat) && chatCtx.chat.IsSandboxed() && turn.Task.AgentLoop.Valid() {
+				values.AgentLoop = &turn.Task.AgentLoop
+			}
 		}
 		levels.Thread = values.Level()
 		levels.Sandboxed = chatCtx.chat.IsSandboxed()

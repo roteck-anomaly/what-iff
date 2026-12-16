@@ -108,6 +108,7 @@ func (a *Agent) Complete(ctx context.Context, req models.CompletionRequest) (*mo
 		return nil, err
 	}
 	out.Model = m.Name
+	out.UsageProvider = usageProvider(t.provider, t.connection)
 	if a.meter != nil {
 		a.meter.Record(context.WithoutCancel(ctx), decision, metering.Usage{
 			UserID:     req.UserID,

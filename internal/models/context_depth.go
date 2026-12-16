@@ -73,6 +73,11 @@ func (c *Chat) EffectiveContextDepth() ContextDepth {
 	if c == nil {
 		return ContextDepthStandard
 	}
+	// Apply the signed choice to this sandbox turn only. The retrieval gate
+	// still excludes other chats, entity pages and the owner's files.
+	if turn := c.DiscordTurn; turn.Matches(c) && c.IsSandboxed() && turn.Task.ContextDepth.Valid() {
+		return turn.Task.ContextDepth
+	}
 	if d := NormalizedContextDepth(c.ContextDepth); d != nil {
 		return *d
 	}

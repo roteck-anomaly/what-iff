@@ -12,6 +12,38 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 )
 
+func TestDiscordPromptsKeepOwnerNotesInThePairedDM(t *testing.T) {
+	ctx := context.Background()
+	store, cleanup := newTestDatastore(t, createMemoryImportTestSchema, alterChatsTableForAgentJobTests, createPersonalityPromptChangeTestSchema)
+	defer cleanup()
+	userID, personalityID, chatID := uuid.New(), uuid.New(), uuid.New()
+	createTestUser(t, store, userID)
+	createTestPersonality(t, store, personalityID, userID)
+	createTestChat(t, store, chatID, userID)
+	require.NoError(t, store.dbClient.Personality.UpdateOneID(personalityID).SetMemoryPrivacy(true).SetScratchpad("account only").Exec(ctx))
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetPersonalityID(personalityID).SetContextScope(entchat.ContextScopeSandbox).Exec(ctx))
+	draft, err := store.DiscordPrompts(ctx, userID, chatID, personalityID, nil)
+	require.NoError(t, err)
+	require.Empty(t, draft.Scratchpad)
+	draft.SystemPrompt, draft.Scratchpad, draft.ScratchpadUpdatePrompt = "New voice", "DM only", "Short notes"
+	saved, err := store.DiscordPrompts(ctx, userID, chatID, personalityID, draft)
+	require.NoError(t, err)
+	require.NotEqual(t, saved.Revision, draft.Revision)
+	_, err = store.DiscordPrompts(ctx, userID, chatID, personalityID, draft)
+	require.Error(t, err)
+	_, err = store.DiscordPrompts(ctx, uuid.New(), chatID, personalityID, nil)
+	require.Error(t, err)
+	proof := &models.VerifiedDiscordTurn{UserID: userID, ChatID: chatID, PersonalityID: personalityID, EventID: uuid.New(), OwnerDM: true}
+	owner, err := store.GetChat(models.WithDiscordTurn(ctx, proof), userID, chatID)
+	require.NoError(t, err)
+	require.Equal(t, "DM only", owner.Scratchpad)
+	require.Equal(t, "Short notes", owner.ScratchpadUpdatePrompt)
+	proof.OwnerDM = false
+	other, err := store.GetChat(models.WithDiscordTurn(ctx, proof), userID, chatID)
+	require.NoError(t, err)
+	require.Empty(t, other.Scratchpad)
+}
+
 func TestChat_ContextScope_DefaultUpdateAndScratchpadGate(t *testing.T) {
 	ctx := context.Background()
 	ds, cleanup := newMemoryTestDatastore(t)

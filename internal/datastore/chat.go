@@ -102,6 +102,7 @@ func toChatModel(e *ent.Chat) *models.Chat {
 		}
 		chatModel.PersonalityName = e.Edges.Personality.Name
 		chatModel.SystemPrompt = e.Edges.Personality.SystemPrompt
+		chatModel.ScratchpadUpdatePrompt = e.Edges.Personality.ScratchpadUpdatePrompt
 		// The personality scratchpad is shared by all of its conversations, so a sandboxed chat is
 		// never handed it: this is the one place it enters a Chat model. GetChat gives a sandboxed
 		// chat its own sandbox scratchpad instead.
@@ -713,6 +714,13 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 		// Retain a fingerprint, never the hidden text, so an initial verified
 		// note can replace a legacy scratchpad without overwriting a newer edit.
 		chatModel.ScratchpadHash = contentHash(text)
+		// A manual edit is a direct source for this exact owner DM only.
+		// It cannot become a verified shared note or authorize a guild read.
+		if chatModel.DiscordTurn.IsOwnerDM(chatModel) && sources != nil && sources.PersonalityID == chatModel.PersonalityID &&
+			sources.NoteHash == ownerScratchpadHash(userID, id, chatModel.PersonalityID, text) {
+			chatModel.Scratchpad = text
+			return chatModel, nil
+		}
 		facts, err := verifiedNoteSources(ctx, d.dbClient, userID, text, sources)
 		if err != nil {
 			return nil, err

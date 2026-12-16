@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/google/uuid"
 
@@ -36,6 +37,18 @@ type ConnectionEndpoint struct {
 	BaseURL string
 	// Key is the connection's key, decrypted, or empty for a server that has none.
 	Key string
+}
+
+// A custom endpoint can resell a model at a different rate. Recognize Venice
+// by its actual host and never return a private endpoint or key in usage data.
+func usageProvider(providerName string, connection *ConnectionEndpoint) string {
+	if connection == nil {
+		return providerName
+	}
+	if address, err := url.Parse(connection.BaseURL); err == nil && address.Hostname() == "api.venice.ai" {
+		return "venice"
+	}
+	return connection.Preset
 }
 
 // ConnectionResolver finds an account's connection. It refuses a connection the

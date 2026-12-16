@@ -4,6 +4,9 @@
 
 - `VerifiedDiscordTurn` carries one event, approved destinations, transient attachments, the memory switch and per-task model choices outside JSON snapshots.
 
+- `DiscordPrompts` holds the operator's revision and three editable fields.
+  Signed turn choices can override the loop and depth without changing chat defaults.
+
 - `ArchivedAudience` keeps the visibility, scope, pin and selected conversation IDs together in protected memory exports without a live DM proof.
 
 **Shared API and domain DTOs** used by HTTP handlers, the agent, and datastore adapters — JSON tags and field shapes aligned with `openapi.yaml` and Ent-backed persistence where applicable.

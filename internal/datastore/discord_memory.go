@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -12,9 +13,77 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/ent/chat"
 	"github.com/theimaginaryfoundation/what-iff/ent/memory"
 	"github.com/theimaginaryfoundation/what-iff/ent/personality"
+	"github.com/theimaginaryfoundation/what-iff/ent/personalitypromptchange"
+	"github.com/theimaginaryfoundation/what-iff/ent/sandboxscratchpad"
+	"github.com/theimaginaryfoundation/what-iff/ent/schema"
 	"github.com/theimaginaryfoundation/what-iff/ent/user"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 )
+
+// A note typed by the operator has one known source. Bind its exact bytes to
+// the owner DM so copying it cannot authorize a different chat or personality.
+func ownerScratchpadHash(userID, chatID, personalityID uuid.UUID, text string) string {
+	return contentHash("owner-dm:" + userID.String() + chatID.String() + personalityID.String() + text)
+}
+
+// DiscordPrompts reads or edits only the three fields displayed by the paired
+// operator. Lock the DM before its personality, just as a sandbox writer does.
+// Keep the prompt history, note provenance and edit in the same transaction.
+func (d *Datastore) DiscordPrompts(ctx context.Context, userID, chatID, personalityID uuid.UUID, edit *models.DiscordPrompts) (*models.DiscordPrompts, error) {
+	tx, err := d.dbClient.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err := lockSandboxChatTx(ctx, tx, userID, chatID, personalityID); err != nil {
+		return nil, err
+	}
+	active, err := tx.Chat.Query().Where(chat.ID(chatID), chat.Archived(false), chat.HasPersonalityWith(personality.ID(personalityID))).Exist(ctx)
+	if err != nil || !active {
+		return nil, ErrOwnerDMRejected
+	}
+	current, err := d.lockOwnedPersonalityTx(ctx, tx, userID, personalityID)
+	if err != nil {
+		return nil, err
+	}
+	notes, err := sandboxScratchpadTx(ctx, tx, chatID, personalityID)
+	if err != nil {
+		return nil, err
+	}
+	result := models.DiscordPrompts{SystemPrompt: current.SystemPrompt, Scratchpad: notes, ScratchpadUpdatePrompt: current.ScratchpadUpdatePrompt}
+	// Hash a fixed array of strings so embedded spaces and line breaks are unambiguous.
+	revision := func(value models.DiscordPrompts) string {
+		data, _ := json.Marshal([3]string{value.SystemPrompt, value.Scratchpad, value.ScratchpadUpdatePrompt})
+		return contentHash(string(data))
+	}
+	if edit != nil {
+		if edit.Revision != revision(result) {
+			return nil, ErrInvalidRequestBody
+		}
+		if edit.SystemPrompt != current.SystemPrompt {
+			if _, err := createPersonalityPromptChangeTx(ctx, tx, userID, personalityID, current.SystemPrompt, edit.SystemPrompt, personalitypromptchange.ActionEdit, nil); err != nil {
+				return nil, err
+			}
+		}
+		if edit.SystemPrompt != current.SystemPrompt || edit.ScratchpadUpdatePrompt != current.ScratchpadUpdatePrompt {
+			if err := tx.Personality.UpdateOneID(personalityID).SetSystemPrompt(edit.SystemPrompt).SetScratchpadUpdatePrompt(edit.ScratchpadUpdatePrompt).Exec(ctx); err != nil {
+				return nil, err
+			}
+		}
+		if edit.Scratchpad != notes {
+			source := &schema.NoteSources{PersonalityID: personalityID, NoteHash: ownerScratchpadHash(userID, chatID, personalityID, edit.Scratchpad)}
+			err = tx.SandboxScratchpad.Create().SetUserID(userID).SetChatID(chatID).SetPersonalityID(personalityID).SetContent(edit.Scratchpad).SetSources(source).
+				OnConflictColumns(sandboxscratchpad.FieldChatID, sandboxscratchpad.FieldPersonalityID).
+				Update(func(update *ent.SandboxScratchpadUpsert) { update.UpdateContent().UpdateSources().UpdateUpdatedAt() }).Exec(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		result = *edit
+	}
+	result.Revision = revision(result)
+	return &result, tx.Commit()
+}
 
 // discordFacts is the common boundary for panel reads, edits and fresh sharing.
 // Only individual active facts in this bot's current sandboxes qualify. Account

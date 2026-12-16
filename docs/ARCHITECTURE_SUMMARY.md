@@ -113,6 +113,9 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   A revision-checked owner operation can archive unstarred paired facts.
   On account-key deployments, the signed owner route can list existing connections by ID and name and toggle their chat models through the provider connection store.
   The same owner route requires current account proof to add a provider, replace a key or remove a connection, sharing the provider editor's validation and encrypted store.
+  Signed owner setup can create personalities and sandbox threads and edit the paired profile with revision checks.
+  A scratchpad entered by the operator belongs to the paired DM alone.
+  Discord messages may choose a loop and depth for one turn and receive token counts for estimating model spending.
   The signed Discord editor can grant a fact to another paired sandbox of the same personality.
   The signed model editor can request output limits from account-owned provider listings without exposing credentials to the bridge.
   The bridge passes only approved facts as transient user input after checking the current event.

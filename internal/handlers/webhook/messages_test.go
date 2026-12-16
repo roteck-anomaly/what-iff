@@ -437,6 +437,16 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event := discordRequest{Action: "message", Timestamp: time.Now().Unix(), UserID: testOwner, PersonalityID: binding.PersonalityID,
 		OwnerID: 11, BotID: 22, ChannelID: 55, GuildID: 44, AuthorID: 11, MessageID: 66, Message: "hello"}
 	channel := binding.Channels[0].ThreadID
+	for _, action := range []string{"new_personality", "new_sandbox", "prompts", "save_prompts"} {
+		event.Action = action
+		require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	}
+	event.Action = "message"
+	event.Task.AgentLoop = "invalid"
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	event.Task.AgentLoop, event.Task.ContextDepth = "advanced", "invalid"
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	event.Task.ContextDepth = "extended"
 	require.Equal(t, 403, post(readScopes, channel, channel, event, false))
 	require.Equal(t, 403, post(writeScopes, channel, channel, event, false))
 	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, true))

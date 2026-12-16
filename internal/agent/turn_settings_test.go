@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/theimaginaryfoundation/what-iff/internal/agent/provider"
 	"github.com/theimaginaryfoundation/what-iff/internal/metering"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 	"go.uber.org/zap"
@@ -15,6 +16,31 @@ import (
 )
 
 func ptrOf[T any](v T) *T { return &v }
+
+func TestDiscordBotSettingsAndUsageAreEventScoped(t *testing.T) {
+	agent := &Agent{logger: zap.NewNop()}
+	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ContextScope: models.ContextScopeSandbox}
+	chat.DiscordTurn = &models.VerifiedDiscordTurn{ChatID: chat.ID, UserID: chat.UserID, PersonalityID: chat.PersonalityID, EventID: uuid.New(),
+		Task: models.DiscordTask{AgentLoop: models.AgentLoopAdvanced, ContextDepth: models.ContextDepthExtended}}
+	turn := &chatContext{chat: chat, model: "example", modelProvider: "custom", connection: &ConnectionEndpoint{Preset: "custom", BaseURL: "https://api.venice.ai/api/v1"}}
+	agent.resolveTurnSettings(context.Background(), turn, nil)
+	require.True(t, turn.turnSettings.Advanced())
+	require.Equal(t, models.ContextDepthExtended, chat.EffectiveContextDepth())
+	require.Empty(t, turnRetrievalBudget(context.Background(), chat))
+	turn.setCalls([]provider.CallUsage{{InputTokens: 120, CachedInputTokens: 30, OutputTokens: 20}, {InputTokens: 150, OutputTokens: 5}})
+	input := &provider.ModelContext{}
+	input.AppendUserMessage(provider.RoleUser, "hello", nil, false)
+	snapshot := agent.buildContextBreakdown(turn, input, 150, nil)
+	reply := models.NewWebhookMessage(&models.ChatMessage{ContextBreakdown: snapshot})
+	require.Len(t, reply.DiscordUsage, 2)
+	require.Equal(t, "venice", reply.DiscordUsage[0].Provider)
+	require.Equal(t, int64(30), reply.DiscordUsage[0].Cached)
+	chat.DiscordTurn = nil
+	agent.resolveTurnSettings(context.Background(), turn, nil)
+	require.False(t, turn.turnSettings.Advanced())
+	require.Equal(t, models.ContextDepthStandard, chat.EffectiveContextDepth())
+	require.Empty(t, agent.buildContextBreakdown(turn, input, 150, nil).DiscordUsage)
+}
 
 // The turn's settings follow job → mode → thread, and the effort is mapped onto the model.
 func TestResolveTurnSettings_PrecedenceAndModelMapping(t *testing.T) {

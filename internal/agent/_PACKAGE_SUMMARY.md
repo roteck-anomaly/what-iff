@@ -4,6 +4,8 @@
 
 - Signed Discord events add current observations, images and expressly shared facts only to their own final user input.
   An optional memory switch controls recall and extraction for one Discord turn.
+  The signed turn can also override loop and context depth while the sandbox retrieval boundary stays intact.
+  Its context snapshot records the provider counts for each model call.
   Model overrides use the normal turn checks and pin utility choices to that request only.
 
 Orchestrates assistant behavior: user turns, OpenAI/Anthropic calls, tool execution loops, memories, rituals, scratchpads, checkpoints, file/MCP context, and background agent jobs.

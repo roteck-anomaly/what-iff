@@ -6,6 +6,9 @@
   Archive confirmation checks unstarred facts against the preview inside a transaction.
   An edit must match the current row revision and every grant must belong to the pairing.
 
+- `DiscordPrompts` locks the active sandbox and its personality before comparing the draft revision.
+  The operator's private note is bound to that exact owner DM and cannot authorize a shared note.
+
 - Only protected.json carries labelled facts in a memory ZIP.
   Restore validates destinations before embedding and applies the audience in the insert transaction.
   Plain account exports omit protected checkpoint prose and reopen the message window.

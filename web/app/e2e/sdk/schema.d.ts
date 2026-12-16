@@ -13294,6 +13294,9 @@ export interface paths {
          *     Sign the exact body as specified in docs/integrations.md. Only message and media accept guild routes.
          *     Media returns pictures from the exact signed event, job and assistant result.
          *     List and save manage individual facts. Think runs a metered stateless completion.
+         *     Think and signed Discord replies include discord_usage when token counts are available.
+         *     New personality and sandbox operations create one account-owned record and return its ID.
+         *     Only the signed owner can read prompts or submit a revision-checked edit to the paired DM.
          *     Models lists chat models available to this account.
          *     On the signed owner route, providers lists connected IDs and names.
          *     Use provider_models with connection_id to read chat choices and save_provider_models
@@ -13323,7 +13326,17 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider";
+                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts";
+                        setup_name?: string;
+                        setup_prompt?: string;
+                        /** Format: uuid */
+                        setup_personality_id?: string;
+                        prompts?: {
+                            system_prompt: string;
+                            scratchpad: string;
+                            scratchpad_update_prompt: string;
+                            revision: string;
+                        };
                         provider_change?: {
                             /** Format: password */
                             current_password: string;
@@ -13384,6 +13397,10 @@ export interface paths {
                         images?: string[];
                         offset?: number;
                         task?: {
+                            /** @enum {string} */
+                            agent_loop?: "" | "standard" | "advanced";
+                            /** @enum {string} */
+                            context_depth?: "" | "standard" | "extended";
                             /** Format: uuid */
                             model_id?: string;
                             max_output_tokens?: number;
@@ -13419,6 +13436,18 @@ export interface paths {
                     content: {
                         "application/json": {
                             [key: string]: unknown;
+                        };
+                    };
+                };
+                /** @description Created personality or sandbox */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: uuid */
+                            id?: string;
                         };
                     };
                 };
@@ -13459,7 +13488,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Memory or permissions changed or a model choice conflicts with the account */
+                /** @description Prompts */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -19820,6 +19849,18 @@ export interface components {
             sent_at: string;
             /** @description Model that produced an assistant message; `none` for messages posted in `assistant` mode. */
             generation_model?: string;
+            discord_usage?: {
+                provider: string;
+                model: string;
+                /** Format: int64 */
+                input: number;
+                /** Format: int64 */
+                cached: number;
+                /** Format: int64 */
+                written: number;
+                /** Format: int64 */
+                output: number;
+            }[];
             /** @description Persona name for an assistant message; `webhook` for messages posted in `assistant` mode. */
             generation_personality?: string;
             generation_mood_name?: string;

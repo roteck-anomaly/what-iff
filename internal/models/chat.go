@@ -7,9 +7,21 @@ import (
 	"github.com/google/uuid"
 )
 
+// DiscordPrompts is the owner panel's edit of one personality and its DM
+// scratchpad. Revision covers all three fields so a checkpoint wins over
+// an older draft. No guild route receives this object.
+type DiscordPrompts struct {
+	SystemPrompt           string `json:"system_prompt"`
+	Scratchpad             string `json:"scratchpad"`
+	ScratchpadUpdatePrompt string `json:"scratchpad_update_prompt"`
+	Revision               string `json:"revision"`
+}
+
 // DiscordTask selects one model for one kind of work. An omitted model
 // inherits the sandbox's model. Zero keeps the task's normal output budget.
 type DiscordTask struct {
+	AgentLoop       AgentLoop       `json:"agent_loop,omitempty"`
+	ContextDepth    ContextDepth    `json:"context_depth,omitempty"`
 	ModelID         *uuid.UUID      `json:"model_id"`
 	MaxOutputTokens int             `json:"max_output_tokens"`
 	ReasoningEffort ReasoningEffort `json:"reasoning_effort"`
@@ -65,14 +77,15 @@ type Chat struct {
 	// next checkpoint can reload their facts without copying previous prose.
 	NoteMemoryIDs []uuid.UUID `json:"-"`
 	// A fingerprint detects concurrent edits even when the note itself is hidden.
-	ScratchpadHash    string     `json:"-"`
-	ID                uuid.UUID  `json:"id"`
-	UserID            uuid.UUID  `json:"user_id"`
-	Name              string     `json:"name"`
-	UnreadCount       int        `json:"unread_count"`
-	LastMessageTime   *time.Time `json:"last_message_time,omitempty"`
-	ResponseID        *string    `json:"-"`
-	CheckpointSummary string     `json:"-"`
+	ScratchpadHash         string     `json:"-"`
+	ScratchpadUpdatePrompt string     `json:"-"`
+	ID                     uuid.UUID  `json:"id"`
+	UserID                 uuid.UUID  `json:"user_id"`
+	Name                   string     `json:"name"`
+	UnreadCount            int        `json:"unread_count"`
+	LastMessageTime        *time.Time `json:"last_message_time,omitempty"`
+	ResponseID             *string    `json:"-"`
+	CheckpointSummary      string     `json:"-"`
 	// CheckpointUserMessageCount stores the total number of assistant messages at the time of the last checkpoint.
 	// It is used by the checkpoint decision policy (postprocessing_policy.go) to determine *when* to
 	// trigger the next checkpoint based on message cadence.

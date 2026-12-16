@@ -2226,6 +2226,20 @@ func (a *Agent) buildContextBreakdown(chatCtx *chatContext, modelContext *provid
 	if chatCtx != nil {
 		breakdown.Model = chatCtx.model
 		breakdown.Provider = chatCtx.modelProvider
+		// The signed reply carries all provider rounds, including tool calls.
+		// Older snapshots and models without usage reports stay unpriced.
+		if chatCtx.chat != nil && chatCtx.chat.DiscordTurn.Matches(chatCtx.chat) && chatCtx.callsReported {
+			for _, call := range chatCtx.calls {
+				source := usageProvider(chatCtx.modelProvider, chatCtx.connection)
+				if call.Model != chatCtx.model {
+					// A different model can use its own connection. Never bill it as the parent's provider.
+					source = ""
+				}
+				breakdown.DiscordUsage = append(breakdown.DiscordUsage, modeltypes.DiscordCall{
+					Provider: source, Model: call.Model, Input: call.InputTokens, Cached: call.CachedInputTokens, Written: call.CacheWriteTokens, Output: call.OutputTokens,
+				})
+			}
+		}
 	}
 	return breakdown
 }

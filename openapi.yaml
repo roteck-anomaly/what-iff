@@ -8697,6 +8697,9 @@ paths:
         Sign the exact body as specified in docs/integrations.md. Only message and media accept guild routes.
         Media returns pictures from the exact signed event, job and assistant result.
         List and save manage individual facts. Think runs a metered stateless completion.
+        Think and signed Discord replies include discord_usage when token counts are available.
+        New personality and sandbox operations create one account-owned record and return its ID.
+        Only the signed owner can read prompts or submit a revision-checked edit to the paired DM.
         Models lists chat models available to this account.
         On the signed owner route, providers lists connected IDs and names.
         Use provider_models with connection_id to read chat choices and save_provider_models
@@ -8724,7 +8727,18 @@ paths:
               type: object
               required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
               properties:
-                action: {type: string, enum: [message, list, save, think, models, media, archive, providers, provider_models, save_provider_models, provider_settings, add_provider, replace_provider_key, remove_provider]}
+                action: {type: string, enum: [message, list, save, think, models, media, archive, providers, provider_models, save_provider_models, provider_settings, add_provider, replace_provider_key, remove_provider, new_personality, new_sandbox, prompts, save_prompts]}
+                setup_name: {type: string, maxLength: 100}
+                setup_prompt: {type: string, maxLength: 25000}
+                setup_personality_id: {type: string, format: uuid}
+                prompts:
+                  type: object
+                  required: [system_prompt, scratchpad, scratchpad_update_prompt, revision]
+                  properties:
+                    system_prompt: {type: string, maxLength: 25000}
+                    scratchpad: {type: string, maxLength: 25000}
+                    scratchpad_update_prompt: {type: string, maxLength: 25000}
+                    revision: {type: string}
                 provider_change:
                   type: object
                   writeOnly: true
@@ -8763,6 +8777,8 @@ paths:
                 task:
                   type: object
                   properties:
+                    agent_loop: {type: string, enum: ['', standard, advanced]}
+                    context_depth: {type: string, enum: ['', standard, extended]}
                     model_id: {type: string, format: uuid}
                     max_output_tokens: {type: integer, minimum: 0, maximum: 32768}
                     reasoning_effort: {type: string, enum: ['', 'off', low, medium, high]}
@@ -8789,6 +8805,14 @@ paths:
           content:
             application/json:
               schema: {type: object, additionalProperties: true}
+        '201':
+          description: Created personality or sandbox
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, format: uuid}
         '202':
           description: Accepted message
           content:
@@ -8799,7 +8823,7 @@ paths:
         '403': {description: Invalid owner proof or denied request}
         '404': {description: Provider connection not found}
         '422': {description: Provider check failed}
-        '409': {description: Memory or permissions changed or a model choice conflicts with the account}
+        '409': {description: Prompts, memory or permissions changed or a model choice conflicts with the account}
         '413': {description: Body exceeds 9 MiB}
         '502': {description: Stateless generation unavailable}
   /webhooks/chat/{chatId}/messages:
@@ -15186,6 +15210,18 @@ components:
         generation_model:
           type: string
           description: Model that produced an assistant message; `none` for messages posted in `assistant` mode.
+        discord_usage:
+          type: array
+          items:
+            type: object
+            required: [provider, model, input, cached, written, output]
+            properties:
+              provider: {type: string}
+              model: {type: string}
+              input: {type: integer, format: int64}
+              cached: {type: integer, format: int64}
+              written: {type: integer, format: int64}
+              output: {type: integer, format: int64}
         generation_personality:
           type: string
           description: Persona name for an assistant message; `webhook` for messages posted in `assistant` mode.

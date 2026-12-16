@@ -17,6 +17,7 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/internal/metering"
 	"github.com/theimaginaryfoundation/what-iff/internal/middleware"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
+	"github.com/theimaginaryfoundation/what-iff/internal/modeltypes"
 	"github.com/theimaginaryfoundation/what-iff/internal/relaykit"
 )
 
@@ -26,6 +27,10 @@ const discordOutputLimit = 32768
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
+	Prompts             *models.DiscordPrompts       `json:"prompts,omitempty"`
+	SetupName           string                       `json:"setup_name,omitempty"`
+	SetupPrompt         string                       `json:"setup_prompt,omitempty"`
+	SetupPersonalityID  uuid.UUID                    `json:"setup_personality_id,omitempty"`
 	ProviderChange      json.RawMessage              `json:"provider_change,omitempty"`
 	ConnectionID        uuid.UUID                    `json:"connection_id,omitempty"`
 	EnableModels        []string                     `json:"enable_models,omitempty"`
@@ -122,6 +127,11 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if request.Action == "message" {
+		// Empty choices follow this sandbox's settings. Reject invalid values before a job is submitted.
+		if (request.Task.AgentLoop != "" && !request.Task.AgentLoop.Valid()) || (request.Task.ContextDepth != "" && !request.Task.ContextDepth.Valid()) {
+			deny()
+			return
+		}
 		turn.Task, turn.Utilities, turn.Timezone, turn.Remember = request.Task, request.Utilities, request.Timezone, request.Remember
 		roles := make(map[models.UtilityRole]bool)
 		for _, choice := range turn.Utilities {
@@ -224,6 +234,59 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch request.Action {
+	case "prompts", "save_prompts":
+		// The signed DM binding supplies both IDs. A form cannot redirect a
+		// scratchpad edit to a different conversation or personality.
+		if (request.Action == "save_prompts") != (request.Prompts != nil) {
+			deny()
+			return
+		}
+		if edit := request.Prompts; edit != nil {
+			if strings.TrimSpace(edit.SystemPrompt) == "" || edit.Revision == "" || models.UTF16CodeUnitCount(edit.SystemPrompt) > models.TextLimitHardMax ||
+				models.UTF16CodeUnitCount(edit.Scratchpad) > models.TextLimitHardMax || models.UTF16CodeUnitCount(edit.ScratchpadUpdatePrompt) > models.TextLimitHardMax {
+				deny()
+				return
+			}
+		}
+		prompts, err := h.provider.DiscordPrompts(ctx, userID, chatID, binding.PersonalityID, request.Prompts)
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the bot prompts before editing", nil)
+			return
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, prompts)
+	case "new_personality", "new_sandbox":
+		// Only an already verified owner can provision another bot. Return one ID
+		// at a time so a failed later step can reuse the object already created.
+		name := strings.TrimSpace(request.SetupName)
+		if name == "" || len([]rune(name)) > 100 {
+			deny()
+			return
+		}
+		if request.Action == "new_personality" {
+			personality := models.Personality{Name: name, SystemPrompt: strings.TrimSpace(request.SetupPrompt), MemoryPrivacy: true}
+			if request.SetupPersonalityID != uuid.Nil || models.NormalizeAndValidatePersonality(&personality) != nil {
+				deny()
+				return
+			}
+			created, err := h.provider.CreatePersonality(ctx, userID, personality)
+			if err != nil {
+				handlerutils.RespondWithError(w, h.logger, http.StatusBadRequest, handlerutils.CodeNotSet, "Cannot create personality", nil)
+				return
+			}
+			handlerutils.RespondWithJSON(w, h.logger, http.StatusCreated, map[string]uuid.UUID{"id": created.ID})
+			return
+		}
+		// The datastore checks ownership and applies its normal sandbox tool restrictions and default model.
+		if request.SetupPersonalityID == uuid.Nil || request.SetupPrompt != "" {
+			deny()
+			return
+		}
+		created, err := h.provider.CreateChat(ctx, userID, models.Chat{Name: name, PersonalityID: request.SetupPersonalityID, ContextScope: models.ContextScopeSandbox})
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusBadRequest, handlerutils.CodeNotSet, "Cannot create sandbox", nil)
+			return
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusCreated, map[string]uuid.UUID{"id": created.ID})
 	case "archive":
 		// A preview carries no revision. The confirmation must match the same set of facts and versions.
 		count, revision, err := h.provider.ArchiveDiscordFacts(ctx, turn, request.Since, request.Revision)
@@ -354,7 +417,10 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			handlerutils.RespondWithError(w, h.logger, http.StatusBadGateway, handlerutils.CodeNotSet, "Could not complete the planning request", nil)
 			return
 		}
-		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]string{"text": reply.Text})
+		// Planning and listening never create a chat message. Hand their
+		// usage back with the result so the panel counts each call once.
+		usage := modeltypes.DiscordCall{Provider: reply.UsageProvider, Model: reply.Model, Input: reply.InputTokens, Cached: reply.CachedInputTokens, Written: reply.CacheWriteTokens, Output: reply.OutputTokens}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"text": reply.Text, "discord_usage": []modeltypes.DiscordCall{usage}})
 	default:
 		deny()
 	}

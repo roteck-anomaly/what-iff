@@ -25,6 +25,18 @@ type ContextSegmentStat struct {
 	Images    int    `json:"images,omitempty"`
 }
 
+// DiscordCall holds one provider report. Cached reads and writes are already
+// part of Input, and reasoning is already part of Output. Keep calls separate
+// because a long-context rate applies to a single call, not a daily total.
+type DiscordCall struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	Input    int64  `json:"input"`
+	Cached   int64  `json:"cached"`
+	Written  int64  `json:"written"`
+	Output   int64  `json:"output"`
+}
+
 // ContextBreakdown is a snapshot of the model context assembled for one assistant turn:
 // the segment rows in the order they were laid out, the estimated total, the display
 // budget, and the model/provider that consumed it. It is captured at generation time and
@@ -33,6 +45,7 @@ type ContextSegmentStat struct {
 // context and tool-definition buckets are cl100k estimates, with a remainder bucket
 // for vendor framing, image input, and other un-attributable tokens.
 type ContextBreakdown struct {
+	DiscordUsage []DiscordCall `json:"discord_usage,omitempty"`
 	// Version is the ContextBreakdownVersion in effect when this snapshot was written.
 	Version     int                  `json:"version"`
 	Segments    []ContextSegmentStat `json:"segments"`

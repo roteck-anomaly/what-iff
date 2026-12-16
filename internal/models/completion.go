@@ -103,7 +103,8 @@ func (r CompletionRequest) Validate() error {
 
 // Completion is a completion's reply.
 type Completion struct {
-	Text string
+	UsageProvider string `json:"-"`
+	Text          string
 	// Model is the model's name, as the account sees it.
 	Model string
 	// FinishReason is CompletionFinishStop, CompletionFinishLength or

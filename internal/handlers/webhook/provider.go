@@ -10,6 +10,9 @@ import (
 )
 
 type Provider interface {
+	DiscordPrompts(ctx context.Context, userID, chatID, personalityID uuid.UUID, edit *models.DiscordPrompts) (*models.DiscordPrompts, error)
+	CreatePersonality(ctx context.Context, userID uuid.UUID, personality models.Personality) (*models.Personality, error)
+	CreateChat(ctx context.Context, userID uuid.UUID, chat models.Chat) (*models.Chat, error)
 	ArchiveDiscordFacts(ctx context.Context, pairing *models.VerifiedDiscordTurn, since *time.Time, revision string) (int, string, error)
 	ListModelsForUser(ctx context.Context, userID uuid.UUID) ([]*models.Model, error)
 	GetChat(ctx context.Context, userID, chatID uuid.UUID) (*models.Chat, error)
