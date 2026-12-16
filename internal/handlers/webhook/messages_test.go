@@ -437,7 +437,7 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event := discordRequest{Action: "message", Timestamp: time.Now().Unix(), UserID: testOwner, PersonalityID: binding.PersonalityID,
 		OwnerID: 11, BotID: 22, ChannelID: 55, GuildID: 44, AuthorID: 11, MessageID: 66, Message: "hello"}
 	channel := binding.Channels[0].ThreadID
-	for _, action := range []string{"new_personality", "new_sandbox", "prompts", "save_prompts", "archive_memory", "delete_memory"} {
+	for _, action := range []string{"new_personality", "new_sandbox", "prompts", "save_prompts", "list_archived", "archive_memory", "restore_memory", "delete_memory"} {
 		event.Action = action
 		require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
 	}
@@ -491,8 +491,8 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event.AuthorID = 11
 	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	require.True(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
-	// Signing the owner route alone cannot turn an empty edit into a removal.
-	for _, action := range []string{"archive_memory", "delete_memory"} {
+	// Signing the owner route alone cannot turn an empty edit into a status change or deletion.
+	for _, action := range []string{"archive_memory", "restore_memory", "delete_memory"} {
 		event.Action = action
 		require.Equal(t, 409, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	}

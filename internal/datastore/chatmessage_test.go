@@ -1380,7 +1380,7 @@ func TestPairedDiscordSharing(t *testing.T) {
 		return chat.DiscordTurn.SharedFacts
 	}
 	for _, visibility := range []models.MemoryVisibility{models.MemoryVisibilityRestricted, models.MemoryVisibilityPrivate, models.MemoryVisibilityPublic, models.MemoryVisibilityLocal} {
-		facts, err := store.DiscordMemories(ctx, &pairing, nil, 0)
+		facts, err := store.DiscordMemories(ctx, &pairing, nil, 0, false)
 		require.NoError(t, err)
 		require.Len(t, facts, 1)
 		edit := models.DiscordMemoryEdit{ID: facts[0].ID, UpdatedAt: facts[0].UpdatedAt, Visibility: visibility}
@@ -1420,7 +1420,7 @@ func TestPairedDiscordSharing(t *testing.T) {
 	count, _, err = store.ArchiveDiscordFacts(ctx, &pairing, nil, revision)
 	require.NoError(t, err)
 	require.Equal(t, 2, count)
-	remaining, err := store.DiscordMemories(ctx, &pairing, nil, 0)
+	remaining, err := store.DiscordMemories(ctx, &pairing, nil, 0, false)
 	require.NoError(t, err)
 	require.Len(t, remaining, 1)
 	require.Equal(t, starred.ID, remaining[0].ID)
@@ -1442,7 +1442,7 @@ func TestPairedDiscordSharing(t *testing.T) {
 		require.ErrorIs(t, store.EditDiscordMemory(ctx, &pairing, action, models.DiscordMemoryEdit{ID: starred.ID, UpdatedAt: selection.UpdatedAt.Add(-time.Second)}), ErrOwnerDMRejected)
 	}
 	require.NoError(t, store.EditDiscordMemory(ctx, &pairing, "archive_memory", selection))
-	remaining, err = store.DiscordMemories(ctx, &pairing, nil, 0)
+	remaining, err = store.DiscordMemories(ctx, &pairing, nil, 0, false)
 	require.NoError(t, err)
 	require.Empty(t, remaining)
 	archived, err := store.GetMemory(ctx, userID, starred.ID)
@@ -1471,5 +1471,43 @@ func TestPairedDiscordSharing(t *testing.T) {
 	count, err = store.dbClient.Embedding.Query().Count(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
+	// ------- /
+
+	// ----[ Browse and restore only this bot's archived facts ]----\
+	// Archive a restricted fact through the agent and a second copy outside
+	// the pairing. The owner sees the first alongside the two bulk archives.
+	paired, err := store.CreateMemory(ctx, userID, models.Memory{Content: "weekend ride", ChatID: ids[1], Scope: "Chat"}, nil, personalityID)
+	require.NoError(t, err)
+	rule := models.DiscordMemoryEdit{ID: paired.ID, UpdatedAt: paired.UpdatedAt, Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{ids[2]}}
+	require.NoError(t, store.EditDiscordMemory(ctx, &pairing, "save", rule))
+	event, err := store.ArchiveMemory(ctx, userID, paired.ID, models.MemoryArchival{ChatID: &ids[1], PersonalityID: &personalityID})
+	require.NoError(t, err)
+	_, err = store.ArchiveMemory(ctx, userID, unpaired.ID, models.MemoryArchival{})
+	require.NoError(t, err)
+	outside, err := store.GetMemory(ctx, userID, unpaired.ID)
+	require.NoError(t, err)
+	require.Error(t, store.EditDiscordMemory(ctx, &pairing, "restore_memory", models.DiscordMemoryEdit{ID: outside.ID, UpdatedAt: outside.UpdatedAt}))
+	archivedFacts, err := store.DiscordMemories(ctx, &pairing, nil, 0, true)
+	require.NoError(t, err)
+	require.Len(t, archivedFacts, 3)
+	require.Equal(t, paired.ID, archivedFacts[0].ID)
+	require.Empty(t, load(2))
+	_, err = store.DiscordMemories(ctx, &pairing, &models.Chat{ID: ids[0]}, 0, true)
+	require.ErrorIs(t, err, ErrOwnerDMRejected)
+
+	// An old revision cannot restore a fact. A fresh confirmation restores
+	// the approved destination and closes the original agent archive event.
+	selection = models.DiscordMemoryEdit{ID: paired.ID, UpdatedAt: paired.UpdatedAt}
+	require.ErrorIs(t, store.EditDiscordMemory(ctx, &pairing, "restore_memory", selection), ErrOwnerDMRejected)
+	selection.UpdatedAt = archivedFacts[0].UpdatedAt
+	require.NoError(t, store.EditDiscordMemory(ctx, &pairing, "restore_memory", selection))
+	require.Error(t, store.EditDiscordMemory(ctx, &pairing, "restore_memory", selection))
+	require.Len(t, load(2), 1)
+	restored, err = store.GetMemory(ctx, userID, paired.ID)
+	require.NoError(t, err)
+	require.Nil(t, restored.ArchivedAt)
+	require.Equal(t, rule.AllowedChatIDs, restored.Audience.AllowedChatIDs)
+	_, err = store.UndoMemoryMergeEvent(ctx, userID, event.ID)
+	require.ErrorIs(t, err, ErrMemoryMergeAlreadyReverted)
 	// ------- /
 }

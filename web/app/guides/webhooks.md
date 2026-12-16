@@ -86,7 +86,7 @@ Use `owner_dm` only with a Discord bridge paired by your server operator. The br
 
 In a paired WhyNott panel, choose **New Bot** to create a personality and separate sandbox conversations or select existing ones. The bot starts offline. **System Prompt** and **Custom scratchpad update prompt** affect the personality across conversations. **Scratchpad** edits the owner DM’s notes. Keep private details out of the shared prompts.
 
-In WhyNott, open a memory and press **Tab** to reach **Actions**. Choose **Archive memory** to stop using that fact in replies. To restore it, open **Memory Manager → Archived** in WhatIff and choose **Unarchive**. **Delete memory** permanently removes the selected fact. Both actions ask for confirmation and leave messages, summaries and scratchpads intact. Your bot may learn the same fact again from those sources.
+In WhyNott, open a memory and press **Tab** to reach **Actions**. Choose **Archive memory** to stop using that fact in replies. To bring it back, open **Memories → Archived memories** in WhyNott, select the fact and confirm **Restore memory**. Its saved visibility applies again. You can also choose **Unarchive** under **Memory Manager → Archived** in WhatIff. **Delete memory** permanently removes the selected fact. All three actions ask for confirmation and leave messages, summaries and scratchpads intact. Your bot may learn the same fact again from those sources.
 
 **Agent Loop** and **Context depth** apply to the bot’s next replies. Extended gives a sandbox a larger context window while keeping its access restrictions. The Spending table estimates model costs from reported tokens. A dash means usage or prices were unavailable. Separate background tasks and media may add costs.
 

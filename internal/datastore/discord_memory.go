@@ -86,10 +86,16 @@ func (d *Datastore) DiscordPrompts(ctx context.Context, userID, chatID, personal
 }
 
 // discordFacts is the common boundary for panel reads, edits and fresh sharing.
-// Only individual active facts in this bot's current sandboxes qualify. Account
+// Only individual facts in this bot's current sandboxes qualify. Account
 // memories, source messages, summaries and scratchpads never cross this boundary.
-func discordFacts(client *ent.Client, pairing *models.VerifiedDiscordTurn) *ent.MemoryQuery {
-	return client.Memory.Query().Where(memory.OwnerID(pairing.UserID), memory.StatusEQ(memory.StatusActive), memory.ScopeEQ(memory.ScopeChat),
+func discordFacts(client *ent.Client, pairing *models.VerifiedDiscordTurn, archived bool) *ent.MemoryQuery {
+	// Keep the archive separate from active recall. Only an explicit archive
+	// listing or restore can target an inactive row in these same sandboxes.
+	status := memory.StatusActive
+	if archived {
+		status = memory.StatusInactive
+	}
+	return client.Memory.Query().Where(memory.OwnerID(pairing.UserID), memory.StatusEQ(status), memory.ScopeEQ(memory.ScopeChat),
 		memory.Or(memory.PinnedPersonalityIDIsNil(), memory.PinnedPersonalityID(pairing.PersonalityID)),
 		memory.HasChatWith(chat.IDIn(pairing.PairedChats...), chat.HasOwnerWith(user.ID(pairing.UserID)), chat.Archived(false),
 			chat.ContextScopeEQ(chat.ContextScopeSandbox), chat.HasPersonalityWith(personality.ID(pairing.PersonalityID))))
@@ -98,10 +104,10 @@ func discordFacts(client *ent.Client, pairing *models.VerifiedDiscordTurn) *ent.
 // DiscordMemories returns a bounded page in stable order. A nil destination is
 // the authenticated operator's editor. A turn only receives approved facts
 // from other paired threads, with each grant evaluated against its own event.
-func (d *Datastore) DiscordMemories(ctx context.Context, pairing *models.VerifiedDiscordTurn, destination *models.Chat, offset int) ([]*models.Memory, error) {
-	query := discordFacts(d.dbClient, pairing).WithChat(func(query *ent.ChatQuery) { query.Select(chat.FieldID) })
+func (d *Datastore) DiscordMemories(ctx context.Context, pairing *models.VerifiedDiscordTurn, destination *models.Chat, offset int, archived bool) ([]*models.Memory, error) {
+	query := discordFacts(d.dbClient, pairing, archived).WithChat(func(query *ent.ChatQuery) { query.Select(chat.FieldID) })
 	if destination != nil {
-		if !pairing.Matches(destination) || !destination.IsSandboxed() || !destination.MemoryPrivacy {
+		if archived || !pairing.Matches(destination) || !destination.IsSandboxed() || !destination.MemoryPrivacy {
 			return nil, ErrOwnerDMRejected
 		}
 		query.Where(memory.AudienceNotNil(), memory.Not(memory.HasChatWith(chat.ID(destination.ID))))
@@ -127,7 +133,7 @@ func (d *Datastore) DiscordMemories(ctx context.Context, pairing *models.Verifie
 // EditDiscordMemory locks the exact fact displayed in the signed owner's editor.
 // A merge, edit or change of pairing invalidates the selection before any write.
 func (d *Datastore) EditDiscordMemory(ctx context.Context, pairing *models.VerifiedDiscordTurn, action string, edit models.DiscordMemoryEdit) error {
-	// Removal accepts only the selected revision. A pending visibility draft
+	// Archive, restore and delete accept only the selected revision. A pending visibility draft
 	// must never change which conversations can recall a restored memory.
 	if edit.ID == uuid.Nil || edit.UpdatedAt.IsZero() || (action != "save" && (edit.Visibility != "" || len(edit.AllowedChatIDs) != 0)) {
 		return ErrOwnerDMRejected
@@ -142,7 +148,7 @@ func (d *Datastore) EditDiscordMemory(ctx context.Context, pairing *models.Verif
 	if err != nil {
 		return err
 	}
-	existing, err := discordFacts(tx.Client(), pairing).Where(memory.ID(edit.ID)).Modify(lockRowForUpdate).Only(ctx)
+	existing, err := discordFacts(tx.Client(), pairing, action == "restore_memory").Where(memory.ID(edit.ID)).Modify(lockRowForUpdate).Only(ctx)
 	if err != nil {
 		return rollbackWith(tx, d.logger, err)
 	}
@@ -162,6 +168,18 @@ func (d *Datastore) EditDiscordMemory(ctx context.Context, pairing *models.Verif
 		// An explicit selection can include a starred fact. Preserve its star
 		// and audience so Unarchive in WhatIff restores the original settings.
 		err = tx.Memory.UpdateOne(existing).SetStatus(memory.StatusInactive).SetUpdatedAt(time.Now().UTC()).Exec(ctx)
+	case "restore_memory":
+		// Restore the saved audience, star and search data by leaving them
+		// untouched. Close an agent's archive event in this same transaction
+		// so a later Undo cannot reopen an older version of the fact.
+		now := time.Now().UTC()
+		if existing.ArchivedAt != nil {
+			if err := closeArchiveEventsTx(ctx, tx, pairing.UserID, existing.ID, now); err != nil {
+				return rollbackWith(tx, d.logger, err)
+			}
+		}
+		err = tx.Memory.UpdateOne(existing).SetStatus(memory.StatusActive).ClearArchivedAt().
+			ClearArchivedByPersonalityID().ClearArchivedByChatID().SetUpdatedAt(now).Exec(ctx)
 	case "delete_memory":
 		// Use the account editor's deletion path to remove the fact and its
 		// embeddings together. Source messages and notes have separate owners.
@@ -185,7 +203,7 @@ func (d *Datastore) ArchiveDiscordFacts(ctx context.Context, pairing *models.Ver
 		return 0, "", err
 	}
 	defer tx.Rollback()
-	query := discordFacts(tx.Client(), pairing).Where(memory.Starred(false))
+	query := discordFacts(tx.Client(), pairing, false).Where(memory.Starred(false))
 	if since != nil {
 		query.Where(memory.CreatedAtGTE(*since))
 	}

@@ -295,7 +295,7 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"count": count, "revision": revision})
-	case "save", "archive_memory", "delete_memory":
+	case "save", "archive_memory", "restore_memory", "delete_memory":
 		// The signed owner route selects one displayed revision. Missing or
 		// stale selections cannot fall through to the bulk archive operation.
 		if request.Edit == nil || h.provider.EditDiscordMemory(ctx, turn, request.Action, *request.Edit) != nil {
@@ -303,8 +303,10 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
-	case "list":
-		facts, err := h.provider.DiscordMemories(ctx, turn, nil, request.Offset)
+	case "list", "list_archived":
+		// Archive browsing uses the same owner proof and paging as active facts.
+		// A distinct action prevents older servers from returning active facts here.
+		facts, err := h.provider.DiscordMemories(ctx, turn, nil, request.Offset, request.Action == "list_archived")
 		if err != nil {
 			handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Cannot load paired memories", nil)
 			return

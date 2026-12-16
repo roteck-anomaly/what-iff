@@ -13296,6 +13296,8 @@ export interface paths {
          *     List returns active facts including their starred flags. Save edits one audience.
          *     On the owner route, archive_memory deactivates one fact and delete_memory permanently
          *     removes it. Both require edit.id and edit.updated_at from list, even for starred facts.
+         *     list_archived pages through inactive facts in the same paired sandboxes. Use restore_memory
+         *     with edit.id and edit.updated_at from that page to reactivate one fact with its saved visibility.
          *     The separate archive operation previews or confirms a batch of unstarred facts.
          *     Think runs a metered stateless completion.
          *     Think and signed Discord replies include discord_usage when token counts are available.
@@ -13330,7 +13332,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "save" | "archive_memory" | "delete_memory" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts";
+                        action: "message" | "list" | "list_archived" | "save" | "archive_memory" | "restore_memory" | "delete_memory" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts";
                         setup_name?: string;
                         setup_prompt?: string;
                         /** Format: uuid */
@@ -13419,7 +13421,7 @@ export interface paths {
                             reasoning_effort?: string;
                             service_tier?: string;
                         }[];
-                        /** @description Include visibility and allowed_chat_ids for save only. Send just the displayed revision for archive_memory and delete_memory. */
+                        /** @description Include visibility and allowed_chat_ids for save only. Send just the displayed revision for archive_memory, restore_memory and delete_memory. */
                         edit?: {
                             /** Format: uuid */
                             id: string;

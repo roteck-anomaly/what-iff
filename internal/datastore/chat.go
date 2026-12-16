@@ -674,7 +674,7 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 		turn := *binding
 		chatModel.DiscordTurn = &turn
 		if len(turn.PairedChats) > 1 && (turn.Remember == nil || *turn.Remember) {
-			facts, err := d.DiscordMemories(ctx, &turn, chatModel, 0)
+			facts, err := d.DiscordMemories(ctx, &turn, chatModel, 0, false)
 			if err != nil {
 				return nil, err
 			}

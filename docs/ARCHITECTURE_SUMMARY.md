@@ -111,6 +111,7 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   See [the webhook pairing contract](integrations.md#verified-owner-dms).
   Discord reply pictures require the original signed destination, deterministic event ID, job and assistant result.
   The signed owner can archive unstarred paired facts in bulk or archive or delete one selected fact.
+  Only the owner can browse archived paired facts and restore one with its saved audience.
   Each operation checks the displayed revision before writing.
   On account-key deployments, the signed owner route can list existing connections by ID and name and toggle their chat models through the provider connection store.
   The same owner route requires current account proof to add a provider, replace a key or remove a connection, sharing the provider editor's validation and encrypted store.

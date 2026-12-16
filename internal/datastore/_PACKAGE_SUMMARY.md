@@ -2,7 +2,9 @@
 
 ## Role
 
-- `discord_memory.go` limits the editor and approved sharing to active Chat-scoped facts in paired sandboxes.
+- `discord_memory.go` limits the editor to Chat-scoped facts in paired sandboxes.
+  Only active facts can enter a conversation.
+  Restoring an inactive fact keeps its saved audience and closes any outstanding agent archive event.
   Bulk archive checks unstarred facts against the preview inside a transaction.
   Single archive and delete lock one displayed revision, including an explicitly selected starred fact.
   Deletion removes its embeddings in the same transaction.
