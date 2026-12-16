@@ -8764,6 +8764,12 @@ paths:
                 disable_models: {type: array, maxItems: 400, items: {type: string, format: uuid}, description: Enabled account model IDs to disable.}
                 include_output_limits: {type: boolean, description: On models requests only. Read explicit output limits from account connections.}
                 remember: {type: boolean, description: Enable ordinary fact recall and saving for this turn.}
+                memory_public: {type: boolean, description: Signed owner DM message only. Permit public recall for an explicitly requested fact on this turn.}
+                memory_channels:
+                  type: array
+                  uniqueItems: true
+                  items: {type: string, pattern: '^[1-9][0-9]{0,19}$'}
+                  description: Exact paired Discord channel or thread IDs selected in this owner DM. Mutually exclusive with memory_public.
                 since: {type: string, format: date-time, description: Inclusive creation time for an archive preview or confirmation.}
                 revision: {type: string, description: Omit to preview. Supply the resulting revision to archive unchanged facts.}
                 job_id: {type: string, format: uuid}

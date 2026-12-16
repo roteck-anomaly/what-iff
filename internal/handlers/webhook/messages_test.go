@@ -495,6 +495,25 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event.AuthorID = 11
 	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	require.True(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
+	// A fresh signed DM may select a paired channel by Discord ID. The agent
+	// receives its sandbox ID only after the exact pairing has been checked.
+	event.MemoryChannels = []string{"55"}
+	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	require.Equal(t, []uuid.UUID{channel}, agent.lastUserMessageInput.DiscordTurn.MemoryChannels)
+	event.GuildID, event.ChannelID = 44, 55
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	event.GuildID, event.ChannelID = 0, 33
+	for _, invalid := range [][]string{{"33"}, {"55", "55"}, {"55", "99"}, {channel.String()}} {
+		event.MemoryChannels = invalid
+		require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	}
+	event.MemoryChannels, event.MemoryPublic = []string{"55"}, true
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.MemoryChannels = nil
+	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	require.True(t, agent.lastUserMessageInput.DiscordTurn.MemoryPublic)
+	require.Empty(t, agent.lastUserMessageInput.DiscordTurn.MemoryChannels)
+	event.MemoryPublic = false
 	// Signing the owner route alone cannot turn an empty edit into a status change or deletion.
 	for _, action := range []string{"archive_memory", "restore_memory", "delete_memory"} {
 		event.Action = action

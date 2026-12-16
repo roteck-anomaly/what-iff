@@ -119,6 +119,8 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   A scratchpad entered by the operator belongs to the paired DM alone.
   Discord messages may choose a loop and depth for one turn and receive token counts for estimating model spending.
   The signed Discord editor can grant a fact to another paired sandbox of the same personality.
+  The memory tool in a verified owner DM can set the same permissions on new and existing DM facts.
+  The bridge signs the requested sharing destinations for that message and the API resolves them against its own pairing.
   The signed model editor can request output limits from account-owned provider listings without exposing credentials to the bridge.
   The bridge passes only approved facts as transient user input after checking the current event.
   Sandbox queries, tools, summaries, files and source messages stay confined to their original chat.

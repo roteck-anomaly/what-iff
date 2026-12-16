@@ -3,6 +3,7 @@
 ## Role
 
 - The paired Discord route checks both scopes, the exact signed body, server-selected chat, guild and bot identities, and request age.
+  Only owner messages may request public memory access or name specific paired Discord IDs, which the handler resolves to sandbox IDs before dispatch.
   The media operation restricts relay downloads to images produced by the matching event and job.
   Only the owner route accepts archive, editor, model catalog and stateless planning operations.
   The owner can page through archived facts separately from active ones.

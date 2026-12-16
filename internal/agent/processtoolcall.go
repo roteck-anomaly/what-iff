@@ -17,8 +17,7 @@ import (
 
 // getAgentToolsList returns the list of agent tools for the given context.
 // disabledTools, if non-nil, removes tools whose names appear in the set.
-func getAgentToolsList(disabledTools map[string]bool, includeMoodTools bool) []responses.ToolUnionParam {
-	specs := tools.AgentFunctionToolSpecs(includeMoodTools)
+func getAgentToolsList(disabledTools map[string]bool, specs []tools.FunctionToolSpec) []responses.ToolUnionParam {
 	out := make([]tools.FunctionToolSpec, 0, len(specs))
 	for _, spec := range specs {
 		if disabledTools[spec.Name] {

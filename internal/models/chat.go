@@ -31,11 +31,15 @@ type DiscordTask struct {
 // is separate from the route so even an owner speaking in a guild gets no DM grant.
 // Copying a chat to another account, personality or thread cannot transfer access.
 type VerifiedDiscordTurn struct {
-	Remember                               *bool
-	Task                                   DiscordTask
-	Utilities                              []UtilityModelSetting
-	Timezone                               string
-	OwnerDM                                bool
+	Remember  *bool
+	Task      DiscordTask
+	Utilities []UtilityModelSetting
+	Timezone  string
+	OwnerDM   bool
+	// Only the signed owner's current message can authorize sharing. The webhook
+	// converts the named Discord destinations to paired sandbox IDs before dispatch.
+	MemoryChannels                         []uuid.UUID
+	MemoryPublic                           bool
 	PairedChats                            []uuid.UUID
 	Context                                string
 	Images                                 [][]byte

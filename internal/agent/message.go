@@ -1696,7 +1696,8 @@ func (a *Agent) openAIResponseParamsForChat(ctx context.Context, chatCtx *chatCo
 			DisabledTools:   policy.disabledTools,
 			NativeWebSearch: policy.nativeWebSearch,
 		})
-		agentTools := getAgentToolsList(policy.disabledTools, policy.showMoodTools)
+		specifications := chatCtx.agentToolSpecs(policy.showMoodTools)
+		agentTools := getAgentToolsList(policy.disabledTools, specifications)
 		turnSpecs := policy.restrictToAllowlist(turnOnlyToolSpecs(chatCtx))
 		agentTools = append(agentTools, tools.OpenAIFunctionTools(turnSpecs)...)
 		var mcpSpecs []tools.FunctionToolSpec
@@ -1705,7 +1706,7 @@ func (a *Agent) openAIResponseParamsForChat(ctx context.Context, chatCtx *chatCo
 		}
 		mcpTools := tools.OpenAIFunctionTools(mcpSpecs)
 		toolParams = provider.BuildOpenAITools(chatCtx.model, chatTools, agentTools, mcpTools)
-		offered := offeredToolNames(append(append(tools.AgentFunctionToolSpecs(policy.showMoodTools), turnSpecs...), mcpSpecs...), policy.disabledTools)
+		offered := offeredToolNames(append(append(specifications, turnSpecs...), mcpSpecs...), policy.disabledTools)
 		chatCtx.setOfferedTools(offered)
 		a.prepareTurnLoadableTools(ctx, chatCtx, offered)
 	} else {

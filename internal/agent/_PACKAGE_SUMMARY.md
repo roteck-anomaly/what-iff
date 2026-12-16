@@ -3,6 +3,7 @@
 ## Role
 
 - Signed Discord events add current observations, images and expressly shared facts only to their own final user input.
+  Both the Responses adapter and the other providers use `agentToolSpecs` to offer memory privacy controls only in a verified owner DM.
   An optional memory switch controls recall and extraction for one Discord turn.
   The signed turn can also override loop and context depth while the sandbox retrieval boundary stays intact.
   Its context snapshot records the provider counts for each model call.

@@ -9,6 +9,7 @@
   Single archive and delete lock one displayed revision, including an explicitly selected starred fact.
   Deletion removes its embeddings in the same transaction.
   An edit must match the current row revision and every grant must belong to the pairing.
+  `memorysave_integration_test.go` exercises owner DM saves and visibility edits against the same store used by the editor.
 
 - `DiscordPrompts` locks the active sandbox and its personality before comparing the draft revision.
   The operator's private note is bound to that exact owner DM and cannot authorize a shared note.

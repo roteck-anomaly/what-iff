@@ -19,12 +19,44 @@ import (
 // with the built-in tools under their own row), so a loaded tool stays until unload_tools removes
 // it. Because the adapter holds the full set, a tool loaded mid-turn is sent from the next round.
 
+// Both the Responses adapter and the other providers need the same owner-only
+// schema. Build a fresh slice so an owner's permissions cannot leak to another turn.
+func (chatCtx *chatContext) agentToolSpecs(includeMoodTools bool) []agenttools.FunctionToolSpec {
+	specs := agenttools.AgentFunctionToolSpecs(includeMoodTools)
+	// ----[ Memory permissions for a verified Discord owner ]----\
+	// Replace only this turn's copy. The shared catalog also serves ordinary
+	// chats, guild messages and extraction jobs, which cannot grant access.
+	if chatCtx != nil && chatCtx.chat != nil && chatCtx.chat.IsSandboxed() && chatCtx.chat.DiscordTurn.IsOwnerDM(chatCtx.chat) {
+		turn := chatCtx.chat.DiscordTurn
+		for index, specification := range specs {
+			if specification.Name != agenttools.CreateMemoryToolSpec.Name {
+				continue
+			}
+			specification = agenttools.OwnerMemoryToolSpec
+			// Advertise the exact sharing authority of this event without putting
+			// Discord text, channel names or internal sandbox IDs in the schema.
+			switch {
+			case turn.MemoryPublic:
+				specification.Description += " This DM permits public if the owner explicitly requested it."
+			case len(turn.MemoryChannels) != 0:
+				specification.Description += fmt.Sprintf(" This DM permits restricted for exactly the %d paired destination(s) named by the owner.", len(turn.MemoryChannels))
+			default:
+				specification.Description += " This DM permits private and local only. For wider sharing ask the owner to explicitly say 'share this in #channel' or 'remember this everywhere'."
+			}
+			specs[index] = specification
+			break
+		}
+	}
+	// ------- /
+	return specs
+}
+
 // turnFunctionToolSpecs returns the function tools a chat turn registers with its adapter: the
 // agent tools, plus the in-scope MCP tools when tools are enabled. It records the offered set
 // (what dispatch accepts) and the chat's load state on chatCtx, so the loop can hide what is
 // not loaded.
 func (a *Agent) turnFunctionToolSpecs(ctx context.Context, chatCtx *chatContext, userID, chatID uuid.UUID, policy turnToolPolicy) []agenttools.FunctionToolSpec {
-	specs := agenttools.AgentFunctionToolSpecs(policy.showMoodTools)
+	specs := chatCtx.agentToolSpecs(policy.showMoodTools)
 	specs = append(specs, turnOnlyToolSpecs(chatCtx)...)
 	if policy.offersMCP() {
 		specs = append(specs, a.prepareTurnMCPToolSpecs(ctx, chatCtx, userID, chatID, policy.ritualIDs)...)

@@ -44,6 +44,9 @@ type Request struct {
 	Content       string
 	// Scope is ScopeUser or ScopeChat; anything else is saved as ScopeChat.
 	Scope string
+	// The owner DM tool supplies a validated audience for the same insert as
+	// the fact. Ordinary saves leave it nil for the datastore's usual policy.
+	Audience *models.MemoryAudience
 	// About names the subjects the fact is about; [[Name]] links in Content are added to them.
 	About  []string
 	Origin models.MemoryOrigin
@@ -63,9 +66,10 @@ type Outcome struct {
 
 // Result is what a save did.
 type Result struct {
-	MemoryID uuid.UUID
-	Content  string
-	Scope    string
+	MemoryID   uuid.UUID
+	Visibility models.MemoryVisibility
+	Content    string
+	Scope      string
 	// Entities lists one outcome per subject; empty when the save named none or touched no page.
 	Entities []Outcome
 	// Note says why no page was touched, when there were subjects but none could be filed.
@@ -105,6 +109,7 @@ func (s *Service) Save(ctx context.Context, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("failed to create memory embedding: %w", err)
 	}
 	mem, err := s.store.CreateMemory(ctx, req.UserID, models.Memory{
+		Audience:      req.Audience,
 		ChatID:        req.ChatID,
 		Content:       content,
 		Scope:         req.Scope,
@@ -117,7 +122,7 @@ func (s *Service) Save(ctx context.Context, req Request) (Result, error) {
 	// The datastore can narrow an agent's request to a protected local
 	// memory. Never copy that text into an account-wide entity page.
 	if mem.Audience != nil {
-		return Result{MemoryID: mem.ID, Content: content, Scope: string(mem.Scope)}, nil
+		return Result{MemoryID: mem.ID, Content: content, Scope: string(mem.Scope), Visibility: models.MemoryVisibility(mem.Audience.Visibility)}, nil
 	}
 	res := Result{MemoryID: mem.ID, Content: content, Scope: req.Scope}
 	res.Entities, res.Note = s.fileUnder(ctx, req)

@@ -132,6 +132,8 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
   Search retrieval is scoped in SQL (`GetRelatedMemories` takes the sandbox flag, `GetRelatedSummaryMemories` the one chat), and `find_context` lifecycle events list only folds of this chat's own memories.
   `list` refuses jobs, skills and personalities, lists conversations as just this one (so the model can reach its own id for `find_context`), and lists only this conversation's own files (`listSandboxFiles`); `move_files` refuses, and `update_scratchpad` writes the chat's own sandbox scratchpad, never the personality's.
   `create_memory` always writes a Chat-scoped memory in a sandboxed chat, whatever scope was asked.
+  In a verified owner DM, `OwnerMemoryToolSpec` also accepts a visibility rule for a new fact or a matching active DM fact identified by its full ID and text.
+  Sharing requires the current signed request to permit public recall or select specific paired destinations.
   A hidden memory, an unknown id and an ambiguous id prefix give a sandboxed chat the same `not found` error (`resolveMemory`).
   Refusals share `sandboxedNote`, so the model gets one consistent message.
 - **One save path (ADR 0x059):** `create_memory` saves through `internal/memorysave`.

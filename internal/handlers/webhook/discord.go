@@ -37,6 +37,8 @@ type discordRequest struct {
 	DisableModels       []uuid.UUID                  `json:"disable_models,omitempty"`
 	IncludeOutputLimits bool                         `json:"include_output_limits,omitempty"`
 	Remember            *bool                        `json:"remember"`
+	MemoryChannels      []string                     `json:"memory_channels,omitempty"`
+	MemoryPublic        bool                         `json:"memory_public,omitempty"`
 	Since               *time.Time                   `json:"since"`
 	Revision            string                       `json:"revision"`
 	JobID               uuid.UUID                    `json:"job_id"`
@@ -156,6 +158,31 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		turn.OwnerDM, turn.Context, turn.Images = ownerDM, request.Context, request.Images
+		// ----[ Sharing requested in this one owner DM ]----\
+		// Only the bridge can name destinations. Resolve every Discord ID against the
+		// operator's current binding, excluding the DM, duplicates and partial matches.
+		// A channel message, even from the owner, cannot carry these permissions.
+		if request.MemoryPublic || len(request.MemoryChannels) != 0 {
+			if !ownerDM || (request.MemoryPublic && len(request.MemoryChannels) != 0) {
+				deny()
+				return
+			}
+			turn.MemoryPublic = request.MemoryPublic
+			destinations := make(map[string]uuid.UUID, len(binding.Channels))
+			for _, route := range binding.Channels {
+				destinations[strconv.FormatUint(route.ChannelID, 10)] = route.ThreadID
+			}
+			for _, channelID := range request.MemoryChannels {
+				threadID, paired := destinations[channelID]
+				if !paired {
+					deny()
+					return
+				}
+				turn.MemoryChannels = append(turn.MemoryChannels, threadID)
+				delete(destinations, channelID)
+			}
+		}
+		// ------- /
 		// Use the same event namespace as the first version of the bridge.
 		turn.EventID = uuid.NewSHA1(chatID, []byte("discord-dm:"+strconv.FormatUint(request.MessageID, 10)))
 		message := models.WebhookChatMessageRequest{Message: request.Message, ClientTimezone: request.Timezone, Mode: models.WebhookMessageModeUser}

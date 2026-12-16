@@ -3,6 +3,7 @@
 ## Role
 
 - `VerifiedDiscordTurn` carries one event, approved destinations, transient attachments, the memory switch and per-task model choices outside JSON snapshots.
+  `MemoryChannels` and `MemoryPublic` limit new sharing to the audience requested in that owner DM.
 
 - `DiscordFact` includes the star and source for confirmation.
   `DiscordMemoryEdit` identifies the displayed revision and carries destinations only for a visibility change.

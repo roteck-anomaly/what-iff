@@ -13,8 +13,42 @@ import (
 	"go.uber.org/zap"
 )
 
+// The Responses adapter has its own tool projection. Check both paths in
+// succession so a DM cannot change the catalog used by the following turn.
+func TestOwnerMemoryToolVisibility(t *testing.T) {
+	allowOnly(t, tools.CreateMemoryToolSpec.Name)
+	agent := &Agent{logger: zap.NewNop()}
+	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ToolsEnabled: true, ContextScope: models.ContextScopeSandbox}
+	turn := &models.VerifiedDiscordTurn{ChatID: chat.ID, UserID: chat.UserID, PersonalityID: chat.PersonalityID, EventID: uuid.New(), OwnerDM: true}
+	for _, owner := range []bool{true, false} {
+		turn.OwnerDM = owner
+		chat.DiscordTurn = turn
+		current := &chatContext{userID: chat.UserID, chat: chat, model: "gpt-5.1"}
+		specifications := agent.turnFunctionToolSpecs(t.Context(), current, chat.UserID, chat.ID, turnToolPolicy{})
+		found := false
+		for _, specification := range specifications {
+			if specification.Name == "create_memory" {
+				_, available := specification.Properties["visibility"]
+				require.Equal(t, owner, available)
+				found = true
+			}
+		}
+		require.True(t, found)
+		parameters := agent.openAIResponseParamsForChat(t.Context(), current, chat.UserID, &models.ChatMessage{ChatID: chat.ID}, &provider.ModelContext{})
+		found = false
+		for _, tool := range parameters.Tools {
+			if tool.OfFunction != nil && tool.OfFunction.Name == "create_memory" {
+				_, available := tool.OfFunction.Parameters["properties"].(map[string]any)["visibility"]
+				require.Equal(t, owner, available)
+				found = true
+			}
+		}
+		require.True(t, found)
+	}
+}
+
 func TestGetAgentToolsList_IncludesCreateJobByDefault(t *testing.T) {
-	list := getAgentToolsList(nil, false)
+	list := getAgentToolsList(nil, tools.AgentFunctionToolSpecs(false))
 	hasCreateJob := false
 	for _, tool := range list {
 		if tool.OfFunction != nil && tool.OfFunction.Name == "create_agent_job" {
@@ -26,7 +60,7 @@ func TestGetAgentToolsList_IncludesCreateJobByDefault(t *testing.T) {
 }
 
 func TestGetAgentToolsList_RespectsDisabledTools(t *testing.T) {
-	list := getAgentToolsList(map[string]bool{"create_agent_job": true}, false)
+	list := getAgentToolsList(map[string]bool{"create_agent_job": true}, tools.AgentFunctionToolSpecs(false))
 	for _, tool := range list {
 		if tool.OfFunction != nil && tool.OfFunction.Name == "create_agent_job" {
 			t.Fatalf("create_agent_job should have been filtered out")
@@ -35,7 +69,7 @@ func TestGetAgentToolsList_RespectsDisabledTools(t *testing.T) {
 }
 
 func TestGetAgentToolsList_IncludesGenerateImageTool(t *testing.T) {
-	list := getAgentToolsList(nil, true)
+	list := getAgentToolsList(nil, tools.AgentFunctionToolSpecs(true))
 	hasGenerateImage := false
 	for _, tool := range list {
 		if tool.OfFunction != nil && tool.OfFunction.Name == "generate_image" {
@@ -47,7 +81,7 @@ func TestGetAgentToolsList_IncludesGenerateImageTool(t *testing.T) {
 }
 
 func TestGetAgentToolsListMatchesSharedSpecsOrder(t *testing.T) {
-	list := getAgentToolsList(nil, true)
+	list := getAgentToolsList(nil, tools.AgentFunctionToolSpecs(true))
 	specs := tools.AgentFunctionToolSpecs(true)
 	require.Len(t, list, len(specs))
 	for i, spec := range specs {
@@ -79,7 +113,7 @@ func TestGetAvailableToolsMatchesCatalogAndLogicalTools(t *testing.T) {
 }
 
 func TestGetAgentToolsList_IncludesSubagentDiscoveryTools(t *testing.T) {
-	list := getAgentToolsList(nil, true)
+	list := getAgentToolsList(nil, tools.AgentFunctionToolSpecs(true))
 	var hasList, hasRunSubagent bool
 	for _, tool := range list {
 		if tool.OfFunction == nil {

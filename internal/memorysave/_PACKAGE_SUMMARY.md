@@ -7,6 +7,7 @@ The one save path for what agents keep (ADR 0x059): store a memory, then file th
 ## Responsibilities
 
 - Store a memory (embedding plus row) for `create_memory` and other savers.
+  An optional audience is stored with the fact in the same transaction and the saved visibility is returned to the caller.
 - Decide, per subject, what happens to its entity page: create it, append the fact as a bullet, leave it unchanged, or skip it with a reason.
 - Carry that decision out against the datastore, turning races into the right outcome (a create that loses the name becomes an append).
 - Link the page line to the other pages it mentions (`LinkMentions`, `link.go`), so pages built from saves form a graph instead of isolated pages.

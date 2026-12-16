@@ -13370,6 +13370,10 @@ export interface paths {
                         include_output_limits?: boolean;
                         /** @description Enable ordinary fact recall and saving for this turn. */
                         remember?: boolean;
+                        /** @description Signed owner DM message only. Permit public recall for an explicitly requested fact on this turn. */
+                        memory_public?: boolean;
+                        /** @description Exact paired Discord channel or thread IDs selected in this owner DM. Mutually exclusive with memory_public. */
+                        memory_channels?: string[];
                         /**
                          * Format: date-time
                          * @description Inclusive creation time for an archive preview or confirmation.
