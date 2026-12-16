@@ -16,6 +16,7 @@ import (
 	entmodel "github.com/theimaginaryfoundation/what-iff/ent/model"
 	entmood "github.com/theimaginaryfoundation/what-iff/ent/mood"
 	"github.com/theimaginaryfoundation/what-iff/ent/personality"
+	"github.com/theimaginaryfoundation/what-iff/ent/sandboxscratchpad"
 	"github.com/theimaginaryfoundation/what-iff/ent/user"
 	"github.com/theimaginaryfoundation/what-iff/ent/userpreference"
 	"github.com/theimaginaryfoundation/what-iff/internal/i18n"
@@ -71,7 +72,13 @@ func toChatModel(e *ent.Chat) *models.Chat {
 	chatModel.CheckpointSummary = e.CheckpointSummary
 	for _, summaryMemory := range e.Edges.Memories {
 		if summaryMemory.Scope == entmemory.ScopeSummary {
-			chatModel.CheckpointSummary = summaryMemory.Content
+			// A change of personality must never expose the previous bot's
+			// verified summary through this unfiltered relationship.
+			if summaryMemory.SummarySources == nil {
+				chatModel.CheckpointSummary = summaryMemory.Content
+			} else {
+				chatModel.CheckpointSummary = ""
+			}
 			break
 		}
 	}
@@ -87,12 +94,18 @@ func toChatModel(e *ent.Chat) *models.Chat {
 	chatModel.PersonalityExpressionsEnabled = true
 	if e.Edges.Personality != nil {
 		chatModel.PersonalityID = e.Edges.Personality.ID
+		chatModel.MemoryPrivacy = e.Edges.Personality.MemoryPrivacy
+		// Plain columns do not prove which facts produced a note. GetChat restores
+		// only verified notes for this destination after loading the personality.
+		if chatModel.MemoryPrivacy {
+			chatModel.CheckpointSummary = ""
+		}
 		chatModel.PersonalityName = e.Edges.Personality.Name
 		chatModel.SystemPrompt = e.Edges.Personality.SystemPrompt
 		// The personality scratchpad is shared by all of its conversations, so a sandboxed chat is
 		// never handed it: this is the one place it enters a Chat model. GetChat gives a sandboxed
 		// chat its own sandbox scratchpad instead.
-		if !chatModel.IsSandboxed() {
+		if !chatModel.IsSandboxed() && !chatModel.MemoryPrivacy {
 			chatModel.Scratchpad = e.Edges.Personality.Scratchpad
 		}
 		chatModel.PersonalityExpressionsEnabled = e.Edges.Personality.ExpressionsEnabled
@@ -625,11 +638,12 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 
 	// A sandboxed chat reads its own scratchpad for its personality (SandboxScratchpad), never the
 	// personality's (toChatModel leaves that out).
-	var sandboxScratchpad string
+	var sandboxNotes *ent.SandboxScratchpad
 	if entChat.ContextScope == entchat.ContextScopeSandbox && entChat.Edges.Personality != nil {
-		sandboxScratchpad, err = sandboxScratchpadTx(ctx, tx, id, entChat.Edges.Personality.ID)
-		if err != nil {
-			d.logger.Error(i18n.T1("query.failed", "Entity", "sandbox scratchpad"), zap.Error(err))
+		sandboxNotes, err = tx.SandboxScratchpad.Query().Where(
+			sandboxscratchpad.UserID(userID), sandboxscratchpad.ChatID(id), sandboxscratchpad.PersonalityID(entChat.Edges.Personality.ID),
+		).Only(ctx)
+		if err != nil && !ent.IsNotFound(err) {
 			return nil, rollbackWith(tx, d.logger, err)
 		}
 	}
@@ -641,8 +655,46 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 	}
 
 	chatModel := toChatModel(entChat)
-	if chatModel.IsSandboxed() {
-		chatModel.Scratchpad = sandboxScratchpad
+	if chatModel.MemoryPrivacy {
+		// A protected chat never falls back to the unverified legacy summary,
+		// including when its indexed copy is missing or was archived.
+		summary, err := d.GetChatSummaryMemory(ctx, userID, id)
+		if err != nil {
+			return nil, err
+		}
+		if summary != nil && summary.Audience.Allows(chatModel, id) && summary.NoteReadableBy(chatModel) {
+			chatModel.CheckpointSummary = summary.Content
+			for _, fact := range summary.NoteSources {
+				chatModel.NoteMemoryIDs = append(chatModel.NoteMemoryIDs, fact.ID)
+			}
+		}
+
+		// A sandbox never borrows the shared scratchpad, even when it has no
+		// scratchpad of its own yet. Both storage locations require the same proof.
+		personality := entChat.Edges.Personality
+		text, sources := personality.Scratchpad, personality.ScratchpadSources
+		if chatModel.IsSandboxed() {
+			if sandboxNotes == nil {
+				return chatModel, nil
+			}
+			text, sources = sandboxNotes.Content, sandboxNotes.Sources
+		}
+		// Retain a fingerprint, never the hidden text, so an initial verified
+		// note can replace a legacy scratchpad without overwriting a newer edit.
+		chatModel.ScratchpadHash = contentHash(text)
+		facts, err := verifiedNoteSources(ctx, d.dbClient, userID, text, sources)
+		if err != nil {
+			return nil, err
+		}
+		note := models.Memory{NoteSources: facts}
+		if note.NoteReadableBy(chatModel) {
+			chatModel.Scratchpad = text
+			for _, fact := range facts {
+				chatModel.NoteMemoryIDs = append(chatModel.NoteMemoryIDs, fact.ID)
+			}
+		}
+	} else if sandboxNotes != nil {
+		chatModel.Scratchpad = sandboxNotes.Content
 	}
 	return chatModel, nil
 }

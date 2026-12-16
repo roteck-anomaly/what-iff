@@ -1499,3 +1499,88 @@ func TestGetRelatedSummaryMemories_PropagatesQueryError(t *testing.T) {
 	_, err := ds.GetRelatedSummaryMemories(ctx, userID, []float32{0.1, 0.2}, 0, uuid.Nil)
 	require.Error(t, err, "sqlite does not support the pgvector '<->' operator memory.go embeds via sql.ExprP")
 }
+
+// ----[ Checkpoint note access ]----\
+
+// A public fact and a restricted fact share one summary and one scratchpad.
+// Removing either permission must withhold both texts in their entirety.
+func TestCheckpointNotesRequireEverySource(t *testing.T) {
+	ctx := context.Background()
+	store, cleanup := newMemoryTestDatastore(t)
+	defer cleanup()
+	userID, personalityID := uuid.New(), uuid.New()
+	createTestUser(t, store, userID)
+	createTestPersonality(t, store, personalityID, userID)
+	sourceID, selectedID, otherID := uuid.New(), uuid.New(), uuid.New()
+	for _, chatID := range []uuid.UUID{sourceID, selectedID, otherID} {
+		createTestChat(t, store, chatID, userID)
+		require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetPersonalityID(personalityID).Exec(ctx))
+	}
+
+	// Legacy prose has no evidence even in the original chat.
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(sourceID).SetCheckpointSummary("Old summary").Exec(ctx))
+	require.NoError(t, store.dbClient.Personality.UpdateOneID(personalityID).SetScratchpad("Old notes").Exec(ctx))
+	rule := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPublic}
+	public, err := store.CreateMemory(ctx, userID, models.Memory{Content: "Tea", Scope: "User", Audience: &rule}, nil, personalityID)
+	require.NoError(t, err)
+	rule.Visibility = models.MemoryVisibilityRestricted
+	rule.AllowedChatIDs = []uuid.UUID{sourceID, selectedID}
+	restricted, err := store.CreateMemory(ctx, userID, models.Memory{Content: "Secret recipe", Scope: "User", Audience: &rule}, nil, personalityID)
+	require.NoError(t, err)
+	source, err := store.GetChat(ctx, userID, sourceID)
+	require.NoError(t, err)
+	require.Empty(t, source.CheckpointSummary)
+	require.Empty(t, source.Scratchpad)
+
+	// A missing input cannot produce a shorter list of just the public facts.
+	incomplete, err := store.NoteFacts(ctx, userID, personalityID, []uuid.UUID{public.ID, uuid.New()})
+	require.NoError(t, err)
+	require.Empty(t, incomplete)
+	facts, err := store.NoteFacts(ctx, userID, personalityID, []uuid.UUID{public.ID, restricted.ID})
+	require.NoError(t, err)
+	inputs := &CheckpointSources{Chat: source, Facts: facts, Scratchpad: "Recipe notes", WindowStart: time.Now(), AssistantMessageCount: 2}
+	require.NoError(t, store.SaveCheckpointNotes(ctx, userID, sourceID, "Recipe summary", []float32{0.3}, inputs))
+	summary, err := store.GetChatSummaryMemory(ctx, userID, sourceID)
+	require.NoError(t, err)
+	require.Len(t, summary.NoteSources, 2)
+	selected, err := store.GetChat(ctx, userID, selectedID)
+	require.NoError(t, err)
+	require.True(t, summary.NoteReadableBy(selected))
+	require.Equal(t, "Recipe notes", selected.Scratchpad)
+	other, err := store.GetChat(ctx, userID, otherID)
+	require.NoError(t, err)
+	require.False(t, summary.NoteReadableBy(other))
+	require.Empty(t, other.Scratchpad)
+	replay, err := store.ActiveMemoriesForReplay(ctx, userID, uuid.Nil, []uuid.UUID{summary.ID})
+	require.NoError(t, err)
+	require.Empty(t, replay)
+
+	// Even an in-flight checkpoint must recheck a restriction before saving.
+	rule.AllowedChatIDs = []uuid.UUID{otherID}
+	require.NoError(t, store.SetMemoryAudience(ctx, userID, restricted.ID, rule))
+	require.ErrorIs(t, store.SaveCheckpointNotes(ctx, userID, sourceID, "Late result", []float32{0.1}, inputs), ErrInvalidRequestBody)
+	for _, chatID := range []uuid.UUID{selectedID, sourceID} {
+		loaded, err := store.GetChat(ctx, userID, chatID)
+		require.NoError(t, err)
+		require.Empty(t, loaded.CheckpointSummary)
+		require.Empty(t, loaded.Scratchpad)
+	}
+	view, err := store.GetChatSummary(ctx, userID, sourceID)
+	require.NoError(t, err)
+	require.Empty(t, view.Summary)
+
+	// A newly permitted destination may read the intact notes. An edit to
+	// the public fact invalidates both, even though its ID has not changed.
+	other, err = store.GetChat(ctx, userID, otherID)
+	require.NoError(t, err)
+	require.Equal(t, "Recipe notes", other.Scratchpad)
+	require.NoError(t, store.dbClient.Memory.UpdateOneID(public.ID).SetContent("Coffee").Exec(ctx))
+	other, err = store.GetChat(ctx, userID, otherID)
+	require.NoError(t, err)
+	require.Empty(t, other.Scratchpad)
+	summary, err = store.GetChatSummaryMemory(ctx, userID, sourceID)
+	require.NoError(t, err)
+	require.Empty(t, summary.NoteSources)
+}
+
+// ------- /

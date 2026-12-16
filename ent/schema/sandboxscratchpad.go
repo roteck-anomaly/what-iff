@@ -36,6 +36,8 @@ func (SandboxScratchpad) Fields() []ent.Field {
 		field.UUID("chat_id", uuid.UUID{}).Immutable(),
 		field.UUID("personality_id", uuid.UUID{}).Immutable(),
 		field.Text("content").Default(""),
+		// Even a sandbox must stop using a note after a source grant is revoked.
+		field.JSON("sources", &NoteSources{}).Optional().Sensitive(),
 	}
 }
 

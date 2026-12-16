@@ -88,6 +88,12 @@ func (t *ScratchpadTool) UpdateScratchpadTool(ctx context.Context, chat *models.
 		return marshalToolResult(result, "update_scratchpad")
 	}
 
+	// A free-form append cannot supply a complete, verifiable source list.
+	// It must not invalidate or silently extend a protected shared note.
+	if chat.MemoryPrivacy {
+		return marshalToolResult(updateScratchpadToolResult{PersonalityID: chat.PersonalityID.String(), Error: "This scratchpad accepts only verified checkpoint notes."}, "update_scratchpad")
+	}
+
 	// The personality's scratchpad is shared by every conversation of the personality, so a
 	// sandboxed chat appends to its own scratchpad for the personality instead, within the same
 	// bounds.

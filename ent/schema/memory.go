@@ -25,6 +25,14 @@ type MemoryAudience struct {
 	AllowedChatIDs []uuid.UUID `json:"allowed_chat_ids,omitempty"`
 }
 
+// NoteSources binds one exact note to the exact revisions of all facts used to
+// produce it. The hashes detect edits without storing another copy of the text.
+type NoteSources struct {
+	PersonalityID uuid.UUID            `json:"personality_id"`
+	NoteHash      string               `json:"note_hash"`
+	MemoryHashes  map[uuid.UUID]string `json:"memory_hashes"`
+}
+
 type MemoryChainMetadata struct {
 	DuplicateCount          int         `json:"duplicate_count"`
 	VerifiedTimestampsFirst []time.Time `json:"verified_timestamps_first,omitempty"`
@@ -46,6 +54,7 @@ func (Memory) Fields() []ent.Field {
 			Optional().
 			Sensitive().
 			Comment("Optional visibility rule for one personality. NULL preserves the existing scope rules for unlabelled memories."),
+		field.JSON("summary_sources", &NoteSources{}).Optional().Sensitive(),
 		field.Text("content").
 			NotEmpty().
 			Comment("The actual memory content"),

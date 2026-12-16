@@ -21,6 +21,7 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/ent/memory"
 	entpersonality "github.com/theimaginaryfoundation/what-iff/ent/personality"
 	"github.com/theimaginaryfoundation/what-iff/ent/predicate"
+	"github.com/theimaginaryfoundation/what-iff/ent/sandboxscratchpad"
 	entschema "github.com/theimaginaryfoundation/what-iff/ent/schema"
 	"github.com/theimaginaryfoundation/what-iff/ent/user"
 	"github.com/theimaginaryfoundation/what-iff/internal/i18n"
@@ -102,6 +103,7 @@ func toMemoryModel(e *ent.Memory) *models.Memory {
 	// Only an unlabelled row keeps the original scope-only behavior. Preserve even an
 	// unknown visibility so Find Context can refuse it instead of treating it as absent.
 	// The owner comes from the row. A fresh DM verification must supply OwnerDMChatID.
+	memoryModel.RequiresSources = e.SummarySources != nil
 	if e.Audience != nil {
 		memoryModel.Audience = &models.MemoryAudience{
 			Visibility:     models.MemoryVisibility(e.Audience.Visibility),
@@ -202,6 +204,11 @@ func (d *Datastore) memoryAudienceForStorage(ctx context.Context, tx *ent.Tx, us
 		}
 	default:
 		return nil, fmt.Errorf("%w: unknown memory visibility", ErrInvalidRequestBody)
+	}
+	// A personality enters protected mode with its first labelled fact. Do this
+	// inside the same transaction so an unsuccessful save cannot change the bot.
+	if err := tx.Personality.UpdateOneID(audience.PersonalityID).SetMemoryPrivacy(true).Exec(ctx); err != nil {
+		return nil, err
 	}
 	return stored, nil
 }
@@ -867,6 +874,22 @@ func (d *Datastore) UpdateMemory(ctx context.Context, userID, memoryID uuid.UUID
 // Summary memories are internal checkpoint state and are intentionally separate
 // from user/tool-created Chat memories.
 func (d *Datastore) UpsertChatSummaryMemory(ctx context.Context, userID, chatID uuid.UUID, summary string, embeddingVector []float32) error {
+	return d.SaveCheckpointNotes(ctx, userID, chatID, summary, embeddingVector, nil)
+}
+
+// CheckpointSources is created only by the isolated checkpoint request. The model
+// returns the two texts, while the server retains the exact facts sent to it.
+type CheckpointSources struct {
+	Chat                  *models.Chat
+	Facts                 []*models.Memory
+	Scratchpad            string
+	WindowStart           time.Time
+	AssistantMessageCount int
+}
+
+// SaveCheckpointNotes saves the source lists atomically with both generated texts.
+// Existing ordinary checkpoints and imports supply no proof of their inputs.
+func (d *Datastore) SaveCheckpointNotes(ctx context.Context, userID, chatID uuid.UUID, summary string, embeddingVector []float32, inputs *CheckpointSources) error {
 	if strings.TrimSpace(summary) == "" {
 		return fmt.Errorf("summary memory content cannot be empty")
 	}
@@ -884,18 +907,73 @@ func (d *Datastore) UpsertChatSummaryMemory(ctx context.Context, userID, chatID 
 		}
 	}()
 
-	chatExists, err := tx.Chat.Query().
-		Where(entchat.ID(chatID), entchat.HasOwnerWith(user.ID(userID))).
-		Exist(ctx)
-	if err != nil {
-		d.logger.Error(i18n.T1("query.failed", "Entity", "chat"), zap.Error(err))
-		tx.Rollback()
-		return err
+	chatQuery := tx.Chat.Query().Where(entchat.ID(chatID), entchat.HasOwnerWith(user.ID(userID)))
+	if inputs != nil {
+		// Reject a stale turn if the chat changed personalities or left its
+		// sandbox while the background request was in flight.
+		chatQuery.Where(entchat.HasPersonalityWith(entpersonality.ID(inputs.Chat.PersonalityID), entpersonality.MemoryPrivacy(true)),
+			entchat.ContextScopeEQ(entchat.ContextScope(inputs.Chat.ContextScope.OrDefault())))
 	}
-	if !chatExists {
-		tx.Rollback()
-		return ErrChatNotFound
+	if _, err := chatQuery.Select(entchat.FieldID).Modify(lockRowForUpdate).Only(ctx); err != nil {
+		if ent.IsNotFound(err) {
+			err = ErrChatNotFound
+		}
+		return rollbackWith(tx, d.logger, err)
 	}
+
+	// ----[ Bind both notes to the full request ]----\
+	var summarySources *entschema.NoteSources
+	if inputs != nil {
+		chat := inputs.Chat
+		note := models.Memory{NoteSources: inputs.Facts}
+		if chat.ID != chatID || chat.UserID != userID || !note.NoteReadableBy(chat) || strings.TrimSpace(inputs.Scratchpad) == "" {
+			return rollbackWith(tx, d.logger, ErrInvalidRequestBody)
+		}
+		hashes := make(map[uuid.UUID]string, len(inputs.Facts))
+		for _, fact := range inputs.Facts {
+			hashes[fact.ID] = contentHash(fact.Content)
+		}
+		summarySources = &entschema.NoteSources{PersonalityID: chat.PersonalityID, NoteHash: checkpointNoteHash(summary, hashes), MemoryHashes: hashes}
+		scratchpadSources := &entschema.NoteSources{PersonalityID: chat.PersonalityID, NoteHash: checkpointNoteHash(inputs.Scratchpad, hashes), MemoryHashes: hashes}
+		currentFacts, err := verifiedNoteSources(ctx, tx.Client(), userID, summary, summarySources)
+		if err != nil {
+			return rollbackWith(tx, d.logger, err)
+		}
+		note.NoteSources = currentFacts
+		if !note.NoteReadableBy(chat) {
+			return rollbackWith(tx, d.logger, ErrInvalidRequestBody)
+		}
+		if chat.IsSandboxed() {
+			var stored string
+			stored, err = sandboxScratchpadTx(ctx, tx, chatID, chat.PersonalityID)
+			if err != nil {
+				return rollbackWith(tx, d.logger, err)
+			}
+			if stored != chat.Scratchpad && contentHash(stored) != chat.ScratchpadHash {
+				return rollbackWith(tx, d.logger, ErrInvalidRequestBody)
+			}
+			err = tx.SandboxScratchpad.Create().SetUserID(userID).SetChatID(chatID).SetPersonalityID(chat.PersonalityID).
+				SetContent(inputs.Scratchpad).SetSources(scratchpadSources).
+				OnConflictColumns(sandboxscratchpad.FieldChatID, sandboxscratchpad.FieldPersonalityID).
+				Update(func(update *ent.SandboxScratchpadUpsert) { update.UpdateContent().UpdateSources().UpdateUpdatedAt() }).Exec(ctx)
+		} else {
+			current, lockErr := d.lockOwnedPersonalityTx(ctx, tx, userID, chat.PersonalityID)
+			if lockErr != nil {
+				return rollbackWith(tx, d.logger, lockErr)
+			}
+			// Keep a verified note belonging to a different audience. A legacy
+			// note can move to history if it has not changed since the turn began.
+			if current.Scratchpad == chat.Scratchpad || (current.ScratchpadSources == nil && contentHash(current.Scratchpad) == chat.ScratchpadHash) {
+				err = tx.Personality.UpdateOneID(chat.PersonalityID).SetScratchpad(inputs.Scratchpad).SetScratchpadSources(scratchpadSources).
+					SetScratchpadHistory(buildScratchpadHistory(current.Scratchpad, current.ScratchpadHistory)).Exec(ctx)
+			}
+		}
+		if err != nil {
+			return rollbackWith(tx, d.logger, err)
+		}
+	}
+	// ------- /
+
 	// A Discord relay thread's summary retells what people outside the account said, so it
 	// is external like the memories written there. Once external it stays so (it is cumulative).
 	external, err := externalRelayChat(ctx, tx.Client(), userID, chatID)
@@ -956,6 +1034,18 @@ func (d *Datastore) UpsertChatSummaryMemory(ctx context.Context, userID, chatID 
 		}
 	}
 
+	if summarySources != nil {
+		// Move the window only if both the note and its proof commit. Clear
+		// legacy text so a later personality change cannot revive a stale copy.
+		if err := tx.Chat.UpdateOneID(chatID).SetCheckpointSummary("").SetResponseID("").
+			SetCheckpointUserMessageCount(inputs.AssistantMessageCount).SetLastCheckpointAt(inputs.WindowStart).Exec(ctx); err != nil {
+			return rollbackWith(tx, d.logger, err)
+		}
+		if err := tx.Memory.UpdateOneID(summaryMemory.ID).SetSummarySources(summarySources).Exec(ctx); err != nil {
+			return rollbackWith(tx, d.logger, err)
+		}
+	}
+
 	existingEmbedding, err := tx.Embedding.Query().
 		Where(embedding.HasMemoryWith(memory.ID(summaryMemory.ID))).
 		Only(ctx)
@@ -1005,7 +1095,7 @@ func (d *Datastore) GetChatSummaryMemory(ctx context.Context, userID, chatID uui
 		return nil, err
 	}
 
-	return toMemoryModel(entMemory), nil
+	return d.memoryWithNoteSources(ctx, entMemory)
 }
 
 // truncateString truncates a string to the specified length and adds "..." if truncated
@@ -1405,7 +1495,7 @@ func (d *Datastore) GetMemory(ctx context.Context, userID, id uuid.UUID) (*model
 		return nil, err
 	}
 
-	return toMemoryModel(entMemory), nil
+	return d.memoryWithNoteSources(ctx, entMemory)
 }
 
 // GetMemoryByIDPrefix resolves an active memory owned by userID whose UUID text (dashes stripped)
@@ -1468,7 +1558,7 @@ func (d *Datastore) GetMemoryByIDPrefix(ctx context.Context, userID uuid.UUID, p
 		d.logger.Error(i18n.T("tx.commit_failed"), zap.Error(err))
 		return nil, err
 	}
-	return toMemoryModel(ents[0]), nil
+	return d.memoryWithNoteSources(ctx, ents[0])
 }
 
 // memoryIDPrefixBounds maps a lowercase, dashless UUID prefix to [lower, upper) UUID bounds.
@@ -2654,7 +2744,10 @@ func (d *Datastore) GetRelatedSummaryMemories(ctx context.Context, userID uuid.U
 
 	memories := make([]*models.Memory, len(dbEmbeddings))
 	for i, dbEmbedding := range dbEmbeddings {
-		m := toMemoryModel(dbEmbedding.Edges.Memory)
+		m, err := d.memoryWithNoteSources(ctx, dbEmbedding.Edges.Memory)
+		if err != nil {
+			return nil, err
+		}
 		if rel, ok := embeddingCosineRelevance(queryEmbedding, dbEmbedding.Embedding); ok {
 			m.Relevance = &rel
 		}

@@ -3494,6 +3494,9 @@ func (a *Agent) postMessageProcessing(ctx context.Context, userID uuid.UUID, cha
 // checkpointNoticeSteps are the steps a checkpoint on chat would run with a memory model, so a
 // skipped checkpoint leaves notices only for steps whose later success can clear them.
 func checkpointNoticeSteps(chat *models.Chat) []models.BackgroundStep {
+	if chat != nil && chat.MemoryPrivacy {
+		return []models.BackgroundStep{models.BackgroundStepSummary, models.BackgroundStepScratchpad}
+	}
 	steps := []models.BackgroundStep{models.BackgroundStepSummary}
 	runScratchpad, _ := checkpointSteps(chat, false)
 	if runScratchpad {
@@ -3535,6 +3538,13 @@ func checkpointRebuildsFromDB(chatCtx *chatContext) bool {
 // runCheckpointOpenAI performs the scratchpad → memory → summary checkpoint sequence for
 // OpenAI-model chats using PreviousResponseID threading off the last agent response.
 func (a *Agent) runCheckpointOpenAI(ctx context.Context, userID uuid.UUID, chatMessage, agentMessage *models.ChatMessage, chatCtx *chatContext, assistantMessageCount int, inferenceModelContext *provider.ModelContext, reason string) {
+	// Branch before the provider can inherit conversation text or run
+	// the ordinary free-form scratchpad and memory extraction steps.
+	if chatCtx != nil && chatCtx.chat != nil && chatCtx.chat.MemoryPrivacy {
+		a.runVerifiedCheckpoint(ctx, userID, chatMessage, agentMessage, chatCtx, assistantMessageCount, inferenceModelContext)
+		return
+	}
+
 	// OpenAI checkpointing relies on PreviousResponseID chaining.
 	if agentMessage == nil || agentMessage.ResponseID == nil || strings.TrimSpace(*agentMessage.ResponseID) == "" {
 		a.logger.Error("cannot checkpoint OpenAI without a non-empty PreviousResponseID",
@@ -3606,6 +3616,13 @@ func (a *Agent) runCheckpointOpenAI(ctx context.Context, userID uuid.UUID, chatM
 // every chat that can't chain off an OpenAI response ("Claude" is historical) by rebuilding
 // conversation context from the DB (no PreviousResponseID).
 func (a *Agent) runCheckpointClaude(ctx context.Context, userID uuid.UUID, chatMessage, agentMessage *models.ChatMessage, chatCtx *chatContext, assistantMessageCount int, modelContext *provider.ModelContext, reason string) {
+	// Branch before the provider can inherit conversation text or run
+	// the ordinary free-form scratchpad and memory extraction steps.
+	if chatCtx != nil && chatCtx.chat != nil && chatCtx.chat.MemoryPrivacy {
+		a.runVerifiedCheckpoint(ctx, userID, chatMessage, agentMessage, chatCtx, assistantMessageCount, modelContext)
+		return
+	}
+
 	if agentMessage == nil {
 		a.logger.Warn("skipping Claude checkpoint: assistant message is nil",
 			zap.String("chat_id", chatMessage.ChatID.String()))

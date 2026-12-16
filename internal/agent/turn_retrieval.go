@@ -352,6 +352,11 @@ func (a *Agent) startWindowRefs(ctx context.Context, userID uuid.UUID, chat *mod
 		}
 		out := make([]models.AdditionalContextItem, 0, len(refs))
 		for _, ref := range refs {
+			// A protected summary is checked and rendered afresh each turn. A
+			// snippet from an older revision cannot stand in for its current text.
+			if chat.MemoryPrivacy && strings.HasPrefix(ref, "summary:") {
+				continue
+			}
 			out = append(out, models.AdditionalContextItem{Ref: ref})
 		}
 		return out

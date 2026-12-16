@@ -78,6 +78,8 @@
   `MemoryVisibility` distinguishes private, restricted, local and public recall by WhatIff chat ID.
   The owner DM ID must come from a verified binding, and a restricted grant names an exact destination.
   The datastore restores the saved rule and the memory owner's ID while leaving the verified DM ID unset.
+  `Memory.NoteReadableBy` requires all original facts to pass their current audience, pin and scope checks.
+  `Chat.NoteMemoryIDs` carries the verified dependencies into the next checkpoint without copying the text.
   The audience stays out of API JSON.
 - **Agent memory archive (ADR 0x036):** `MemoryMergeTypeArchive` is the merge-event type for an `archive_memory` archive, and `MemoryArchival` (personality, conversation, reason; `MaxMemoryArchiveReasonRunes`) is carried on the event as `Archival`.
   `Memory.ArchivedAt` / `ArchivedByPersonalityID` / `ArchivedByChatID` are set while an agent's archive stands (the memory is then inactive).

@@ -8,6 +8,8 @@ import (
 )
 
 type Personality struct {
+	// MemoryPrivacy requires verified source memories before using a shared note.
+	MemoryPrivacy     bool      `json:"-"`
 	ID                uuid.UUID `json:"id"`
 	Name              string    `json:"name"`
 	SystemPrompt      string    `json:"system_prompt"`

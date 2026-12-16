@@ -2,7 +2,6 @@ package tools
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -61,31 +60,14 @@ func memoryReadableBy(chat *models.Chat, memory *models.Memory) bool {
 		}
 	}
 
-	// Existing records carry no audience. For a labelled fact, require a known destination
-	// and an exact account and personality match before considering the individual rule.
-	audience := memory.Audience
-	if audience == nil {
-		return true
+	// A summary can have a narrower rule of its own, in addition to the rules
+	// of all the facts used to produce it.
+	if memory.RequiresSources || (chat.MemoryPrivacy && memoryScopeOf(memory) == memoryScopeSummary) {
+		if !memory.NoteReadableBy(chat) {
+			return false
+		}
 	}
-	if chat.ID == uuid.Nil || chat.UserID == uuid.Nil || chat.PersonalityID == uuid.Nil ||
-		chat.UserID != audience.UserID || chat.PersonalityID != audience.PersonalityID {
-		return false
-	}
-
-	// Only Restricted consults the allow-list. Old selections cannot expand Private or Local
-	// after a change, and a channel grant cannot implicitly include its child threads.
-	switch audience.Visibility {
-	case models.MemoryVisibilityPrivate:
-		return chat.ID == audience.OwnerDMChatID
-	case models.MemoryVisibilityRestricted:
-		return chat.ID == audience.OwnerDMChatID || slices.Contains(audience.AllowedChatIDs, chat.ID)
-	case models.MemoryVisibilityLocal:
-		return chat.ID == memory.ChatID
-	case models.MemoryVisibilityPublic:
-		return true
-	default:
-		return false
-	}
+	return memory.Audience.Allows(chat, memory.ChatID)
 }
 
 // memoryScopeSummary is the checkpoint-summary memory scope.

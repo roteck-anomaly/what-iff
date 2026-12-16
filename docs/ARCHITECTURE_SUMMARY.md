@@ -108,7 +108,17 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   A missing source ID or failed permission lookup leaves the snippet out.
   Old Find Context results containing memory material and memory edit confirmations are omitted from tool replay.
   This does not redact messages already sent or rewrite history.
-  The current chat's own checkpoint, merges, exports and imports do not yet enforce or preserve the full policy, so it is not ready for live privacy controls.
+- **Checkpoint summaries and scratchpads with memory privacy.** Saving the first audience for a personality turns on source verification for its notes.
+  Each protected checkpoint sends the memory model only the current text of explicitly labelled facts that the chat may read.
+  This omits free-form conversation details, tool output and earlier prose, including the provider's stored response chain.
+  Both notes depend on the entire input set, even if only one mentions a particular fact.
+  The server checks the notes and source revisions on each load, then applies every current permission to the receiving chat.
+  A missing, archived, edited or unreadable source withholds the whole note.
+  An empty or unverifiable input set leaves the existing conversation window in place.
+  Successful checkpoints advance that window, so details found only in older messages may leave active context.
+  Protected checkpoints skip ordinary extraction and merging, and the agent cannot append free-form scratchpad entries.
+  Existing messages remain in the database.
+  Owner DM verification, general memory merges, exports and imports still need work before live privacy controls can be enabled.
 - **Sandboxed threads:** `Chat.context_scope` (`account`, the default, or `sandbox`; `models.ContextScope`, a string so later scopes can be added without a schema or API change) makes a thread a sandbox that cannot read anything outside itself and has a locked-down tool set.
   A thread is sandboxed when it is created (`POST /chat` with `context_scope: sandbox`, or a plugin creating one); it can leave the sandbox later but never enter one, since a thread that has read the account would carry what it read into the sandbox.
   A new sandbox starts with no MCP connectors and with every tool that is not `SandboxAllowed` (web search, page fetching, image generation, sub-agents, jobs, gallery sorting, plus any a build registers with `models.RegisterSandboxDefaultDisabledTool`) in its `disabled_tools`; the owner can tick the `SandboxDefaultOff` ones back on, while the `SandboxNever` ones (jobs, gallery sorting) are refused whatever the list says, and a catalog tool that declares no `SandboxPolicy` is never offered in a sandbox.

@@ -36,6 +36,10 @@ func (Personality) Fields() []ent.Field {
 		field.Text("scratchpad").
 			Default("").
 			Comment("A free-form scratchpad for the personality to use for storing information and customizing it's own prompt and behavior."),
+		// Keep privacy enabled even after the last labelled memory is deleted.
+		// Otherwise deleting a fact could expose an old copy in a shared note.
+		field.Bool("memory_privacy").Default(false),
+		field.JSON("scratchpad_sources", &NoteSources{}).Optional().Sensitive(),
 		field.JSON("scratchpad_history", []string{}).
 			Default([]string{}).
 			Comment("History of previous scratchpad states with the most recent entry first.").

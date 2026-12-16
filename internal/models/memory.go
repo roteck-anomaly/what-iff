@@ -1,6 +1,7 @@
 package models
 
 import (
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,6 +37,55 @@ type MemoryAudience struct {
 	// OwnerDMChatID must come from a verified, exclusive owner DM binding. Zero grants no DM access.
 	OwnerDMChatID  uuid.UUID
 	AllowedChatIDs []uuid.UUID
+}
+
+// Allows checks an individual rule against a destination, including when the
+// fact is an input to a shared note rather than a direct search hit.
+func (audience *MemoryAudience) Allows(chat *Chat, sourceChatID uuid.UUID) bool {
+	// Existing records carry no audience. For a labelled fact, require a known destination
+	// and an exact account and personality match before considering the individual rule.
+	if audience == nil {
+		return true
+	}
+	if chat.ID == uuid.Nil || chat.UserID == uuid.Nil || chat.PersonalityID == uuid.Nil ||
+		chat.UserID != audience.UserID || chat.PersonalityID != audience.PersonalityID {
+		return false
+	}
+
+	// Only Restricted consults the allow-list. Old selections cannot expand Private or Local
+	// after a change, and a channel grant cannot implicitly include its child threads.
+	switch audience.Visibility {
+	case MemoryVisibilityPrivate:
+		return chat.ID == audience.OwnerDMChatID
+	case MemoryVisibilityRestricted:
+		return chat.ID == audience.OwnerDMChatID || slices.Contains(audience.AllowedChatIDs, chat.ID)
+	case MemoryVisibilityLocal:
+		return chat.ID == sourceChatID
+	case MemoryVisibilityPublic:
+		return true
+	default:
+		return false
+	}
+}
+
+// NoteReadableBy requires every source to have an explicit, current grant. A nil
+// audience still works for direct legacy recall, but cannot authorize sharing a note.
+func (memory *Memory) NoteReadableBy(chat *Chat) bool {
+	if len(memory.NoteSources) == 0 {
+		return false
+	}
+	for _, source := range memory.NoteSources {
+		if source.Audience == nil || !source.Audience.Allows(chat, source.ChatID) {
+			return false
+		}
+		if source.PinnedPersonalityID != nil && *source.PinnedPersonalityID != chat.PersonalityID {
+			return false
+		}
+		if (chat.IsSandboxed() || source.Level == MemoryLevelThread) && (source.ChatID != chat.ID || source.Level != MemoryLevelThread) {
+			return false
+		}
+	}
+	return true
 }
 
 type MemoryType string
@@ -121,12 +171,16 @@ type Memory struct {
 	// Audience is internal retrieval metadata. Nil preserves existing scope rules for unlabelled
 	// records. A supplied audience with a missing or unrecognized visibility grants no access.
 	Audience *MemoryAudience `json:"-"`
-	ChatID   uuid.UUID       `json:"chat_id,omitempty,omitzero"`
-	ChatName string          `json:"chat_name,omitempty"`
-	Content  string          `json:"content"`
-	Level    MemoryLevel     `json:"level"`
-	Type     MemoryType      `json:"type"`
-	Status   MemoryStatus    `json:"status"`
+	// Only the datastore supplies these verified dependencies. A missing or
+	// changed input leaves NoteSources empty and the entire note unavailable.
+	RequiresSources bool         `json:"-"`
+	NoteSources     []*Memory    `json:"-"`
+	ChatID          uuid.UUID    `json:"chat_id,omitempty,omitzero"`
+	ChatName        string       `json:"chat_name,omitempty"`
+	Content         string       `json:"content"`
+	Level           MemoryLevel  `json:"level"`
+	Type            MemoryType   `json:"type"`
+	Status          MemoryStatus `json:"status"`
 	// Confidence is a stored float in [0,1]. The extraction/merge LLM emits coarse buckets that
 	// map to anchors (see MemoryConfidence.Float); other signals (e.g. the reconfirmation tally)
 	// can refine it to finer values over time.

@@ -8,6 +8,13 @@ import (
 
 // Chat represents a named chat session that allows users to maintain specific contexts for particular tasks
 type Chat struct {
+	// MemoryPrivacy requires verified source memories before using a shared note.
+	MemoryPrivacy bool `json:"-"`
+	// Keep only the IDs behind notes that passed the current read check. The
+	// next checkpoint can reload their facts without copying previous prose.
+	NoteMemoryIDs []uuid.UUID `json:"-"`
+	// A fingerprint detects concurrent edits even when the note itself is hidden.
+	ScratchpadHash    string     `json:"-"`
 	ID                uuid.UUID  `json:"id"`
 	UserID            uuid.UUID  `json:"user_id"`
 	Name              string     `json:"name"`

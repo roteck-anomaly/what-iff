@@ -169,6 +169,10 @@ func (a *Agent) runSubagentTool(ctx context.Context, chatCtx *chatContext, args 
 		personalityID = personality.ID
 		systemPrompt = personality.SystemPrompt
 		scratchpad = personality.Scratchpad
+		// A personality override cannot reuse a note verified for another bot.
+		if personality.MemoryPrivacy || chatCtx.chat.MemoryPrivacy {
+			scratchpad = ""
+		}
 	}
 	scratchpad = subagentScratchpad(chatCtx.chat, scratchpad)
 

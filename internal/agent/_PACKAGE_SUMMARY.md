@@ -477,6 +477,10 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   Replay also respects current thread scope and personality pins, and requires a summary's chat handle to match its source row.
   Missing IDs, deleted or archived records and failed lookups grant no replay access.
   Earlier raw Find Context results with memory material and `update_memory` confirmations cannot reintroduce the text through tool replay.
+- **Verified checkpoint notes** in `conversation_summary.go` use an isolated memory model request for both provider paths when `Chat.MemoryPrivacy` is set.
+  Only fresh, explicitly labelled facts enter the request, including the verified sources of previous notes.
+  The checkpoint skips free-form extraction and leaves the window unchanged if the entire input set cannot be verified.
+  Personality overrides cannot substitute raw scratchpad prose.
 - **Sandboxed chats:** `sandbox_context.go` assembles context for a chat whose `Chat.ContextScope` is `sandbox` (`Chat.IsSandboxed()`); the tool-side rules are in `internal/agent/tools/sandbox.go`.
   A sandboxed chat is one that strangers can talk in (for example a Discord thread): it cannot read anything outside itself and has a locked-down tool set.
   `getMemories` retrieves only the chat's own Chat-scoped memories (scoped in SQL) and adds no owner-name line.

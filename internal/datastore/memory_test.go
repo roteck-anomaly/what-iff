@@ -1007,6 +1007,8 @@ func createMemoryImportTestSchema(t *testing.T, db *sql.DB) {
 			name text NOT NULL,
 			system_prompt text NOT NULL,
 			scratchpad text NOT NULL DEFAULT '',
+			memory_privacy bool NOT NULL DEFAULT false,
+			scratchpad_sources json,
 			scratchpad_history json NOT NULL DEFAULT '[]',
 			archival_model text NOT NULL DEFAULT '',
 			scratchpad_update_prompt text NOT NULL DEFAULT '',
@@ -1027,6 +1029,7 @@ func createMemoryImportTestSchema(t *testing.T, db *sql.DB) {
 		`CREATE TABLE memories (
 			id uuid PRIMARY KEY,
 			audience json,
+			summary_sources json,
 			content text NOT NULL,
 			scope text NOT NULL,
 			type text NOT NULL DEFAULT 'Context',

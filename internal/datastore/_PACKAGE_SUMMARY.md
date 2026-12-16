@@ -24,6 +24,10 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
   - Memory & embeddings: `memory.go` (CRUD, vector search, **`DeleteMemoriesBatch`** / **`PatchMemoriesBatch`** for bulk UI actions), ZIP export, and UUID-deduped import with embedding regeneration.
     `CreateMemory` and `SetMemoryAudience` can save an internal visibility rule for one owned personality, with exact chat IDs validated against both owner and personality for Restricted.
     `toMemoryModel` restores the rule using the memory's owner ID and leaves the owner DM unverified.
+    The first audience also enables persistent note verification for its personality.
+    `SaveCheckpointNotes` binds both generated notes to the same source revisions and advances the window in the same transaction.
+    `GetChat` rechecks the exact text, complete source list and current permissions before returning a summary or scratchpad.
+    A sandbox reads only its own scratchpad and thread facts.
     A NULL audience preserves existing retrieval behavior for unlabelled records.
     `UpsertChatSummaryMemory` maintains the singleton `Scope=Summary` checkpoint index (including immediately resumable account-imported summaries).
     **`GetMemory`** permits an owner to inspect inactive (archived/merge-retired) rows for Memory Manager detail/history, while `GetMemoryByIDPrefix` resolves only active rows by an 8–32 digit hex UUID prefix (used by `find_context` `related`/`origin` short `memory:df3e519d` hops), translating it into an indexed UUID range rather than formatting every row.

@@ -97,6 +97,7 @@ func ensureSandboxScratchpadTestTable(t *testing.T, db *sql.DB) {
 		chat_id uuid NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
 		personality_id uuid NOT NULL,
 		content text NOT NULL DEFAULT '',
+		sources json,
 		UNIQUE (chat_id, personality_id)
 	)`)
 	require.NoError(t, err)

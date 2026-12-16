@@ -332,7 +332,13 @@ func (a *Agent) handleEphemeralPrompt(
 		if err == nil && personality != nil {
 			chatCtx.chat.PersonalityID = personality.ID
 			chatCtx.chat.SystemPrompt = personality.SystemPrompt
-			if chatCtx.chat.IsSandboxed() {
+			if chatCtx.chat.MemoryPrivacy || personality.MemoryPrivacy {
+				// A personality override changes the destination. Never inherit the
+				// original bot's grants or import another bot's raw scratchpad.
+				chatCtx.chat.MemoryPrivacy = true
+				chatCtx.chat.Scratchpad = ""
+				chatCtx.chat.CheckpointSummary = ""
+			} else if chatCtx.chat.IsSandboxed() {
 				// A sandboxed chat reads its own scratchpad for the personality, never the personality's.
 				chatCtx.chat.Scratchpad, err = a.ds.GetSandboxScratchpad(ctx, userID, chatCtx.chat.ID, personality.ID)
 				if err != nil {

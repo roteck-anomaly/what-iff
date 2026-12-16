@@ -7,6 +7,7 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/ent"
 	entchat "github.com/theimaginaryfoundation/what-iff/ent/chat"
 	"github.com/theimaginaryfoundation/what-iff/ent/chatmessage"
+	"github.com/theimaginaryfoundation/what-iff/ent/personality"
 	"github.com/theimaginaryfoundation/what-iff/ent/user"
 	"github.com/theimaginaryfoundation/what-iff/internal/i18n"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
@@ -189,20 +190,28 @@ func (d *Datastore) SetImportedThreadRehydrated(ctx context.Context, userID, cha
 	return nil
 }
 
-// GetChatSummary returns a chat's running summary and where its live window starts (cheap; no
-// edges). Returns ErrChatNotFound when the chat does not exist or is not owned by the user.
+// GetChatSummary uses the same permission check as the chat builder. Neither
+// rehydration nor a webhook may expose a hidden summary through its legacy copy.
 func (d *Datastore) GetChatSummary(ctx context.Context, userID, chatID uuid.UUID) (*models.ChatSummary, error) {
-	row, err := d.dbClient.Chat.Query().
-		Where(entchat.ID(chatID), entchat.HasOwnerWith(user.ID(userID))).
+	// Keep ordinary reads lightweight and avoid assigning a personality
+	// to an imported chat that does not yet have one.
+	row, err := d.dbClient.Chat.Query().Where(entchat.ID(chatID), entchat.HasOwnerWith(user.ID(userID))).
 		Select(entchat.FieldCheckpointSummary, entchat.FieldLastCheckpointAt).
-		Only(ctx)
+		WithPersonality(func(query *ent.PersonalityQuery) { query.Select(personality.FieldMemoryPrivacy) }).Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil, ErrChatNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	return &models.ChatSummary{ChatID: chatID, Summary: row.CheckpointSummary, WindowStart: row.LastCheckpointAt}, nil
+	if row.Edges.Personality == nil || !row.Edges.Personality.MemoryPrivacy {
+		return &models.ChatSummary{ChatID: chatID, Summary: row.CheckpointSummary, WindowStart: row.LastCheckpointAt}, nil
+	}
+	chat, err := d.GetChat(ctx, userID, chatID)
+	if err != nil {
+		return nil, err
+	}
+	return &models.ChatSummary{ChatID: chatID, Summary: chat.CheckpointSummary, WindowStart: chat.LastCheckpointAt}, nil
 }
 
 // GetChatPersonalityID returns the id of the personality assigned to a chat, or uuid.Nil when none

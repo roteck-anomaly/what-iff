@@ -95,6 +95,8 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
   `memoryReadableBy` applies an optional `Memory.Audience` to memory and summary lookups, search results, investigation material and related facts.
   `ReadableMemories` applies that same check to automatic retrieval and replay, preserving search order.
   `RecallResultCanReplay` excludes mixed memory results, summaries and distilled answers from historical tool output, where the individual permissions cannot be checked.
+  Protected summaries also require every source to pass the destination check.
+  The scratchpad tool refuses free-form appends for a personality using memory privacy.
   The audience can only narrow access after the existing ownership, retrieval and sandbox checks.
   The origin lookup for a shared fact outside its source chat returns the fact without the surrounding messages.
   Unlabelled records retain the existing scope rules.

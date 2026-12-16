@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -337,3 +339,72 @@ func TestCheckpointExtractionLoop_RunsForAnAccountThatOptedIn(t *testing.T) {
 	assert.Equal(t, models.ExtractionModeLoop, ev.ExtractionLog.Mode)
 	assert.Equal(t, models.ExtractionStatusDone, ev.ExtractionLog.Status)
 }
+
+// ----[ Checkpoints with verified sources ]----\
+
+// Exercise both checkpoint entry points against a local model stand-in. A stale
+// snippet, a raw turn and a response chain must never become hidden inputs.
+func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
+	for _, entry := range []string{"OpenAI", "Claude"} {
+		t.Run(entry, func(t *testing.T) {
+			agent, store, client, userID, chat := newSkillsAgentFixture(t)
+			ctx := withTestUtilityModels(context.Background())
+			withPersonality(t, store, client, userID, chat)
+			// The fixture omits PostgreSQL vector tables. SQLite can store the
+			// mock vector as text because this test never performs vector search.
+			_, err := client.ExecContext(ctx, "CREATE TABLE embeddings (id uuid PRIMARY KEY, embedding text NOT NULL, embedding_memory uuid NOT NULL)")
+			require.NoError(t, err)
+			fact := seedExtractionMemory(t, client, userID, "Verified tea preference")
+			audience := models.MemoryAudience{UserID: userID, PersonalityID: chat.PersonalityID, Visibility: models.MemoryVisibilityPublic}
+			require.NoError(t, store.SetMemoryAudience(ctx, userID, fact.ID, audience))
+			chat, err = store.GetChat(ctx, userID, chat.ID)
+			require.NoError(t, err)
+			require.True(t, chat.MemoryPrivacy)
+
+			// Both the summarizer and the embedding endpoint are local. Inspect
+			// the exact outbound request before returning the two generated notes.
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				if strings.HasSuffix(request.URL.Path, "/embeddings") {
+					_, _ = io.WriteString(writer, `{"data":[{"index":0,"embedding":[0.2,0.5]}]}`)
+					return
+				}
+				body, err := io.ReadAll(request.Body)
+				assert.NoError(t, err)
+				assert.Equal(t, 1, strings.Count(string(body), fact.Content))
+				assert.NotContains(t, string(body), "UNVERIFIED")
+				assert.NotContains(t, string(body), "previous_response_id")
+				_, _ = io.WriteString(writer, responseTextJSONBody("resp_notes", `{\"summary\":\"Likes tea\",\"scratchpad\":\"Offer tea\"}`))
+			}))
+			defer server.Close()
+			agent.OpenAIProvider = newHTTPTestOpenAIProvider(server.URL)
+			embeddingClient := openai.NewClient(option.WithAPIKey("test-key"), option.WithBaseURL(server.URL))
+			agent.memoryTool = tools.NewVectorStoreMemoryTool(store, &embeddingClient, zap.NewNop())
+
+			message, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "UNVERIFIED conversation", Origin: models.MessageOriginUser})
+			require.NoError(t, err)
+			reply, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "UNVERIFIED reply", Origin: models.MessageOriginAssistant})
+			require.NoError(t, err)
+			responseID := "UNVERIFIED chain"
+			reply.ResponseID = &responseID
+			turn := &chatContext{chat: chat, liveMemories: []*models.Memory{fact}}
+			modelContext := &provider.ModelContext{MemoryRefs: []provider.ContextMemoryRef{{MemoryID: fact.ID.String(), Content: "UNVERIFIED cached copy"}}}
+			modelContext.Append(provider.SegmentKindHistoryTurn, provider.RoleAssistant, "UNVERIFIED history", false)
+			if entry == "Claude" {
+				agent.runCheckpointClaude(ctx, userID, message, reply, turn, 1, modelContext, "test")
+			} else {
+				agent.runCheckpointOpenAI(ctx, userID, message, reply, turn, 1, modelContext, "test")
+			}
+
+			// Reload through the normal prompt builder's datastore entry point.
+			loaded, err := store.GetChat(ctx, userID, chat.ID)
+			require.NoError(t, err)
+			require.Equal(t, "Likes tea", loaded.CheckpointSummary)
+			require.Equal(t, "Offer tea", loaded.Scratchpad)
+			require.Equal(t, 1, loaded.CheckpointUserMessageCount)
+			require.NotNil(t, loaded.LastCheckpointAt)
+		})
+	}
+}
+
+// ------- /

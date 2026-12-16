@@ -120,7 +120,10 @@ func (d *Datastore) GetRelatedPersonalitySummaries(ctx context.Context, userID, 
 		if row.Edges.Memory == nil {
 			continue
 		}
-		m := toMemoryModel(row.Edges.Memory)
+		m, err := d.memoryWithNoteSources(ctx, row.Edges.Memory)
+		if err != nil {
+			return nil, err
+		}
 		if rel, ok := embeddingCosineRelevance(queryEmbedding, row.Embedding); ok {
 			m.Relevance = &rel
 		}

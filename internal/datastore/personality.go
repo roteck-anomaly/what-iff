@@ -84,6 +84,7 @@ func toPersonalityModel(e *ent.Personality) *models.Personality {
 	copy(history, e.ScratchpadHistory)
 
 	m := &models.Personality{
+		MemoryPrivacy:          e.MemoryPrivacy,
 		ID:                     e.ID,
 		Name:                   e.Name,
 		SystemPrompt:           e.SystemPrompt,
