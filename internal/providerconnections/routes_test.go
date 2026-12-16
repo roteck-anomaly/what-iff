@@ -46,6 +46,7 @@ func (ownerPassword) Confirm(_ context.Context, _ uuid.UUID, proof string) error
 }
 
 type fixture struct {
+	handler    *Handler
 	store      *Store
 	router     *mux.Router
 	db         *sql.DB
@@ -116,7 +117,8 @@ func newFixture(t *testing.T) fixture {
 	presets := Presets(map[models.ModelProvider]string{models.ModelProviderOpenAI: srv.URL + "/v1"}, "localhost")
 	f.store = NewStore(client, prefixSealer{})
 	f.router = mux.NewRouter()
-	NewHandler(f.store, NewLister(nil, false), presets, ownerPassword{}, zap.NewNop()).RegisterRoutes(f.router)
+	f.handler = NewHandler(f.store, NewLister(nil, false), presets, ownerPassword{}, zap.NewNop())
+	f.handler.RegisterRoutes(f.router)
 	return f
 }
 
@@ -437,6 +439,54 @@ func addLocal(t *testing.T, f fixture) Connection {
 	return decode[connected](t, f.call(t, f.alice, http.MethodPost, "/provider-connections", map[string]string{
 		"preset": PresetOllama, "base_url": url, "current_password": "right",
 	})).Connection
+}
+
+// The paired panel sees names and capabilities only. Exercise the real
+// provider listing and store against a local server and an isolated account.
+func TestManageChatModels(t *testing.T) {
+	fixture := newFixture(t)
+	connection := addLocal(t, fixture)
+	panel := func(userID, connectionID uuid.UUID, enable []string, disable []uuid.UUID) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		fixture.handler.ManageChatModels(response, httptest.NewRequest(http.MethodPost, "/", nil), userID, connectionID, enable, disable)
+		return response
+	}
+	providers := panel(fixture.alice, uuid.Nil, nil, nil)
+	require.JSONEq(t, fmt.Sprintf(`{"providers":[{"id":"%s","name":%q}]}`, connection.ID, connection.Name), providers.Body.String())
+	require.JSONEq(t, `{"providers":[]}`, panel(fixture.bob, uuid.Nil, nil, nil).Body.String())
+	require.Equal(t, http.StatusNotFound, panel(fixture.bob, connection.ID, []string{"alpha"}, nil).Code)
+
+	// An unlisted name or a duplicate invalidates the whole batch.
+	require.Equal(t, http.StatusConflict, panel(fixture.alice, connection.ID, []string{"alpha", "unknown"}, nil).Code)
+	require.Equal(t, http.StatusConflict, panel(fixture.alice, connection.ID, []string{"alpha", "alpha"}, nil).Code)
+	require.Zero(t, fixture.store.client.Model.Query().CountX(context.Background()))
+	require.JSONEq(t, `{"saved":true}`, panel(fixture.alice, connection.ID, []string{"alpha"}, nil).Body.String())
+	first := fixture.store.client.Model.Query().OnlyX(context.Background())
+	require.Equal(t, http.StatusConflict, panel(fixture.alice, connection.ID, []string{"alpha"}, nil).Code)
+	require.Equal(t, http.StatusConflict, panel(fixture.alice, connection.ID, nil, []uuid.UUID{uuid.New()}).Code)
+
+	// A saved alias and manual vision choice survive turning a model off and
+	// on again. A single save can also enable a different model at the same time.
+	vision := true
+	require.Equal(t, http.StatusOK, fixture.enableModels(t, fixture.alice, connection.ID, ModelChoice{ID: "alpha", Enabled: true, DisplayName: "My model", VisionSupport: &vision}).Code)
+	listed := panel(fixture.alice, connection.ID, nil, nil)
+	require.Contains(t, listed.Body.String(), first.ID.String())
+	require.NotContains(t, listed.Body.String(), connection.BaseURL)
+	require.Equal(t, http.StatusOK, panel(fixture.alice, connection.ID, []string{"zeta"}, []uuid.UUID{first.ID}).Code)
+	require.True(t, fixture.store.client.Model.GetX(context.Background(), first.ID).Deleted)
+	require.Equal(t, http.StatusOK, panel(fixture.alice, connection.ID, []string{"alpha"}, nil).Code)
+	restored := fixture.store.client.Model.GetX(context.Background(), first.ID)
+	require.False(t, restored.Deleted)
+	require.Equal(t, "My model", restored.DisplayName)
+	require.True(t, *restored.VisionSupport)
+
+	// The panel shares WhatIff's default protection with its web picker.
+	_, err := fixture.db.Exec(`INSERT INTO user_preferences (id, user_preferences, default_model) VALUES (?, ?, ?)`, uuid.New(), fixture.alice, first.ID)
+	require.NoError(t, err)
+	refused := panel(fixture.alice, connection.ID, nil, []uuid.UUID{first.ID})
+	require.Equal(t, http.StatusConflict, refused.Code)
+	require.Equal(t, models.ErrCodeDefaultModelInUse, errorCode(t, refused))
 }
 
 func TestModels_EnableShowsInTheListingWithItsCapabilities(t *testing.T) {

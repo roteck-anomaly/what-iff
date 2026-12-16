@@ -310,6 +310,12 @@ func (h *Handler) connectionFor(w http.ResponseWriter, r *http.Request, userID u
 		handlerutils.RespondWithError(w, h.logger, http.StatusNotFound, handlerutils.CodeNotSet, "No such provider connection", nil)
 		return nil, Preset{}, false
 	}
+	return h.connectionByID(w, r, userID, id)
+}
+
+// Use the authenticated account for both the web route and a signed panel
+// request. A connection ID alone never authorizes access to its provider.
+func (h *Handler) connectionByID(w http.ResponseWriter, r *http.Request, userID, id uuid.UUID) (*ent.ProviderConnection, Preset, bool) {
 	row, err := h.store.get(r.Context(), userID, id)
 	if errors.Is(err, ErrNotFound) {
 		handlerutils.RespondWithError(w, h.logger, http.StatusNotFound, handlerutils.CodeNotSet, "No such provider connection", nil)
@@ -487,23 +493,33 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	if !ok || !h.addressAllowed(w, preset) {
 		return
 	}
-	key, err := h.store.keyOf(row)
-	if err != nil {
-		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to read the provider connection", err)
+	listed, ok := h.modelListing(w, r, row, preset)
+	if !ok {
 		return
 	}
-	flavor := flavorOf(row, preset)
-	listed, err := h.lister.List(r.Context(), preset.target(flavor, addressOf(row, preset), key))
-	if err != nil {
-		h.respondConnectError(w, preset.ID, err)
-		return
-	}
-	merged, err := h.store.withEnabled(r.Context(), row.ID, withKnownSpeechModels(preset, withKnownCapabilities(preset, flavor, listed)))
+	merged, err := h.store.withEnabled(r.Context(), row.ID, listed)
 	if err != nil {
 		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to read the connection's models", err)
 		return
 	}
 	handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, merged)
+}
+
+// Both pickers use the same provider request and capability rules. Keep the
+// decrypted key here, even when the caller is the paired Discord service.
+func (h *Handler) modelListing(w http.ResponseWriter, r *http.Request, row *ent.ProviderConnection, preset Preset) ([]ListedModel, bool) {
+	key, err := h.store.keyOf(row)
+	if err != nil {
+		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to read the provider connection", err)
+		return nil, false
+	}
+	flavor := flavorOf(row, preset)
+	listed, err := h.lister.List(r.Context(), preset.target(flavor, addressOf(row, preset), key))
+	if err != nil {
+		h.respondConnectError(w, preset.ID, err)
+		return nil, false
+	}
+	return withKnownSpeechModels(preset, withKnownCapabilities(preset, flavor, listed)), true
 }
 
 // withKnownCapabilities fills in what is known where the provider reported
@@ -582,25 +598,7 @@ func (h *Handler) handleSetModels(w http.ResponseWriter, r *http.Request) {
 	if len(fresh) > 0 && !h.inListing(w, r, row, preset, fresh) {
 		return
 	}
-	err = h.store.SetModels(r.Context(), userID, row, req.Models)
-	var unknown *UnknownModelError
-	var taken *ModelNameTakenError
-	switch {
-	case errors.Is(err, ErrInvalidModelID), errors.Is(err, ErrInvalidModelName), errors.Is(err, ErrTooManyModels),
-		errors.Is(err, ErrInvalidVoices), errors.Is(err, ErrInvalidModelKind), errors.As(err, &unknown):
-		badRequest(w, h.logger, err.Error())
-		return
-	case errors.As(err, &taken):
-		handlerutils.RespondWithError(w, h.logger, http.StatusConflict, models.ErrCodeModelNameTaken, err.Error(), nil)
-		return
-	case errors.Is(err, ErrModelsChanged):
-		handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, err.Error(), nil)
-		return
-	case errors.Is(err, ErrDefaultModelInUse):
-		h.respondDefaultInUse(w)
-		return
-	case err != nil:
-		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to change the connection's models", err)
+	if !h.saveModelChoices(w, r, userID, row, req.Models) {
 		return
 	}
 	enabled, err := h.store.withEnabled(r.Context(), row.ID, nil)
@@ -609,6 +607,129 @@ func (h *Handler) handleSetModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, enabled)
+}
+
+// Apply one provider's changes in a transaction. The same default-model
+// protection and account limits apply to the web picker and the panel.
+func (h *Handler) saveModelChoices(w http.ResponseWriter, r *http.Request, userID uuid.UUID, row *ent.ProviderConnection, choices []ModelChoice) bool {
+	err := h.store.SetModels(r.Context(), userID, row, choices)
+	var unknown *UnknownModelError
+	var taken *ModelNameTakenError
+	switch {
+	case errors.Is(err, ErrInvalidModelID), errors.Is(err, ErrInvalidModelName), errors.Is(err, ErrTooManyModels),
+		errors.Is(err, ErrInvalidVoices), errors.Is(err, ErrInvalidModelKind), errors.As(err, &unknown):
+		badRequest(w, h.logger, err.Error())
+		return false
+	case errors.As(err, &taken):
+		handlerutils.RespondWithError(w, h.logger, http.StatusConflict, models.ErrCodeModelNameTaken, err.Error(), nil)
+		return false
+	case errors.Is(err, ErrModelsChanged):
+		handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, err.Error(), nil)
+		return false
+	case errors.Is(err, ErrDefaultModelInUse):
+		h.respondDefaultInUse(w)
+		return false
+	case err != nil:
+		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to change the connection's models", err)
+		return false
+	}
+	return true
+}
+
+// ManageChatModels serves only the signed owner panel. An empty connection
+// selects the provider list. A specific connection permits chat toggles only.
+func (h *Handler) ManageChatModels(w http.ResponseWriter, r *http.Request, userID, connectionID uuid.UUID, enable []string, disable []uuid.UUID) {
+	// ----[ Connected providers ]----\
+	// Never serialize a Connection here. Even its address and key hint belong
+	// only to the account's full provider settings.
+	if connectionID == uuid.Nil {
+		connections, err := h.store.List(r.Context(), userID)
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to list providers", err)
+			return
+		}
+		providers := make([]map[string]string, 0, len(connections))
+		for _, connection := range connections {
+			providers = append(providers, map[string]string{"id": connection.ID.String(), "name": connection.Name})
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"providers": providers})
+		return
+	}
+	// ------- /
+
+	// ----[ Current catalog and saved choices ]----\
+	// Fetch the provider again on save. Only currently offered chat models
+	// can be enabled. An enabled model removed upstream can still be disabled.
+	row, preset, ok := h.connectionByID(w, r, userID, connectionID)
+	if !ok || !h.addressAllowed(w, preset) {
+		return
+	}
+	listed, ok := h.modelListing(w, r, row, preset)
+	if !ok {
+		return
+	}
+	rows, err := h.store.modelRows(r.Context(), connectionID)
+	if err != nil {
+		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to read models", err)
+		return
+	}
+	// ------- /
+
+	// ----[ Match changes against the exact provider ]----\
+	// New models have only the provider's string ID. Disabling requires the
+	// account's existing UUID so WhyNott can check every bot's assignments.
+	available := make(map[string]ModelChoice)
+	enabled := make(map[uuid.UUID]string)
+	catalog := make([]map[string]any, 0, len(listed))
+	for _, model := range mergeConnectionModels(listed, rows) {
+		stored := rows[model.ID]
+		if model.Kind.IsAudio() || (stored != nil && models.ModelKind(stored.Kind).IsAudio()) {
+			continue
+		}
+		var modelID *uuid.UUID
+		if model.Enabled {
+			modelID = &stored.ID
+			enabled[stored.ID] = model.ID
+		} else {
+			// Reactivating an existing row keeps its name and confirmed flags,
+			// even when the provider has changed its suggested defaults.
+			if stored != nil {
+				model.DisplayName = stored.DisplayName
+				model.ToolSupport, model.VisionSupport = capabilitiesOf(stored)
+			}
+			available[model.ID] = ModelChoice{ID: model.ID, Enabled: true, DisplayName: listedName(model.ListedModel), ToolSupport: model.ToolSupport, VisionSupport: model.VisionSupport}
+		}
+		catalog = append(catalog, map[string]any{"id": model.ID, "name": listedName(model.ListedModel), "model_id": modelID, "vision": model.VisionSupport, "tools": model.ToolSupport})
+	}
+	if len(enable)+len(disable) == 0 {
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"models": catalog})
+		return
+	}
+	// Consume each ID once. Reject a stale or duplicated choice before any
+	// changes reach the transaction, leaving other models untouched.
+	choices := make([]ModelChoice, 0, len(enable)+len(disable))
+	for _, name := range enable {
+		choice, found := available[name]
+		if !found || name != strings.TrimSpace(name) {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, ErrModelsChanged.Error(), nil)
+			return
+		}
+		choices = append(choices, choice)
+		delete(available, name)
+	}
+	for _, modelID := range disable {
+		name, found := enabled[modelID]
+		if !found {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, ErrModelsChanged.Error(), nil)
+			return
+		}
+		choices = append(choices, ModelChoice{ID: name, Enabled: false})
+		delete(enabled, modelID)
+	}
+	if h.saveModelChoices(w, r, userID, row, choices) {
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
+	}
+	// ------- /
 }
 
 // inListing checks that every id is one the connection's provider lists, and

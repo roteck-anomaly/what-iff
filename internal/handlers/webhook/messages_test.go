@@ -493,6 +493,30 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event.IncludeOutputLimits = true
 	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	require.Equal(t, 1, refreshes)
+	// Model management requires both scopes, the operator's signed owner
+	// route and a deployment that permits accounts to manage connections.
+	event.Action = "providers"
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	calls := 0
+	handler.ManageChatModels = func(w http.ResponseWriter, r *http.Request, userID, connectionID uuid.UUID, enable []string, disable []uuid.UUID) {
+		require.Equal(t, testOwner, userID)
+		require.Equal(t, event.ConnectionID, connectionID)
+		require.Equal(t, event.EnableModels, enable)
+		calls++
+		w.WriteHeader(http.StatusOK)
+	}
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.Action, event.ConnectionID = "provider_models", uuid.New()
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.EnableModels = []string{"alpha"}
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.Action = "save_provider_models"
+	require.Equal(t, 403, post(models.AllWebhookScopes[:1], binding.ThreadID, binding.ThreadID, event, false))
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, true))
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.GuildID, event.ChannelID = 44, 55
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	require.Equal(t, 3, calls)
 	_, allowed := verifyOwnerDM(testOwner, channel, models.WebhookChatMessageRequest{Mode: models.WebhookMessageModeUser}, time.Now().Unix())
 	require.False(t, allowed)
 }

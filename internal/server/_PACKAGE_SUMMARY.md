@@ -46,6 +46,7 @@ HTTP **API server**: Gorilla mux router, OpenTelemetry/metrics middleware, CORS 
   Gemini's native API takes its key as `x-goog-api-key`, so it has path-scoped rules: `/models` (images) and, for speech (ADR 0x052), `/interactions`, `/files` and the Files API upload under `/upload`.
   The memory and account-export handlers and the plugin embedder build their OpenAI clients without a key, gated on the resolver's `Configured(openai)`.
   `mountAccountKeyRoutes` mounts `internal/accountkeys`' and `internal/providerconnections`' routes only when the chosen resolver's `AccountsSupplyKeys()` is true; `GET /provider-access` (`internal/handlers/provideraccess`) reports the same resolver's answer.
+  The same gate wires the signed owner panel to `ManageChatModels` for already connected providers.
   `/utility-models` (`internal/handlers/utilitymodel`) is mounted on the authenticated router with the datastore and the key resolver.
   Startup logs an error with the migration remedy when the `utility_model_settings` table can't be read, and keeps going: every utility call reads it, and one whose read fails skips its work.
   Provider connections list models through their own client, `listingHTTPClient`: the same network block, call timeouts and instrumentation, but **not** the credential transport, which would replace a key being tested with the account's stored one (ADR 0x027).

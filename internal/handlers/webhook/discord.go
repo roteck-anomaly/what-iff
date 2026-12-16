@@ -26,6 +26,9 @@ const discordOutputLimit = 32768
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
+	ConnectionID        uuid.UUID                    `json:"connection_id,omitempty"`
+	EnableModels        []string                     `json:"enable_models,omitempty"`
+	DisableModels       []uuid.UUID                  `json:"disable_models,omitempty"`
 	IncludeOutputLimits bool                         `json:"include_output_limits,omitempty"`
 	Remember            *bool                        `json:"remember"`
 	Since               *time.Time                   `json:"since"`
@@ -252,6 +255,16 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, row)
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"facts": rows, "threads": paired})
+	case "providers", "provider_models", "save_provider_models":
+		// This branch runs only after the exact signed owner sandbox and both
+		// webhook scopes have passed. Reading cannot carry a hidden write.
+		changeCount := len(request.EnableModels) + len(request.DisableModels)
+		if h.ManageChatModels == nil || (request.Action == "providers") != (request.ConnectionID == uuid.Nil) ||
+			(request.Action == "save_provider_models") != (changeCount > 0) || changeCount > 400 {
+			deny()
+			return
+		}
+		h.ManageChatModels(w, r, userID, request.ConnectionID, request.EnableModels, request.DisableModels)
 	case "models":
 		// The bot only needs names, capabilities and IDs. Connection secrets
 		// and provider configuration stay in the account.

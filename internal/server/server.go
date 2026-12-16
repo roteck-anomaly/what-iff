@@ -538,7 +538,10 @@ func (s *Server) setupRoutes() {
 		reauth.New(dataStore),
 		s.logger,
 	)
-	mountAccountKeyRoutes(authRouter, keyResolver, accountKeys, connectionsHandler)
+	// The signed panel must respect the same deployment policy as the web picker.
+	if mountAccountKeyRoutes(authRouter, keyResolver, accountKeys, connectionsHandler) {
+		webhookHandler.ManageChatModels = connectionsHandler.ManageChatModels
+	}
 	provideraccess.NewHandler(keyResolver, s.logger).RegisterRoutes(authRouter)
 	utilitymodel.NewHandler(dataStore, keyResolver, s.logger).RegisterRoutes(authRouter)
 	toolsHandler.RegisterRoutes(authRouter)

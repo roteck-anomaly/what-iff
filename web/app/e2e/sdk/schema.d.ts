@@ -13295,6 +13295,10 @@ export interface paths {
          *     Media returns pictures from the exact signed event, job and assistant result.
          *     List and save manage individual facts. Think runs a metered stateless completion.
          *     Models lists chat models available to this account.
+         *     On the signed owner route, providers lists connected IDs and names.
+         *     Use provider_models with connection_id to read chat choices and save_provider_models
+         *     to enable provider IDs or disable account model UUIDs in one transaction.
+         *     Only deployments where accounts supply keys expose these operations.
          *     Each entry includes reasoning_efforts and service_tiers (string arrays, empty when unavailable)
          *     and output_token_limits (integer array of presets), min_output_tokens and max_output_tokens
          *     (inclusive custom range) and provider_output_limit (reported maximum or null if unknown).
@@ -13316,7 +13320,16 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive";
+                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models";
+                        /**
+                         * Format: uuid
+                         * @description Required for provider_models and save_provider_models.
+                         */
+                        connection_id?: string;
+                        /** @description Provider model IDs to enable. */
+                        enable_models?: string[];
+                        /** @description Enabled account model IDs to disable. */
+                        disable_models?: string[];
                         /** @description On models requests only. Read explicit output limits from account connections. */
                         include_output_limits?: boolean;
                         /** @description Enable ordinary fact recall and saving for this turn. */
@@ -13410,7 +13423,7 @@ export interface paths {
                     };
                     content?: never;
                 };
-                /** @description Memory or permissions changed */
+                /** @description Memory or permissions changed or a model choice conflicts with the account */
                 409: {
                     headers: {
                         [name: string]: unknown;

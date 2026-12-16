@@ -126,6 +126,12 @@ func (s *Store) withEnabled(ctx context.Context, connectionID uuid.UUID, listed 
 	if err != nil {
 		return nil, err
 	}
+	return mergeConnectionModels(listed, rows), nil
+}
+
+// The signed panel needs the same model choices as the web picker and the
+// account's row IDs for task assignments. Merge the same snapshot in both.
+func mergeConnectionModels(listed []ListedModel, rows map[string]*ent.Model) []ConnectionModel {
 	enabled := make(map[string]*ent.Model, len(rows))
 	for name, row := range rows {
 		if !row.Deleted {
@@ -154,7 +160,7 @@ func (s *Store) withEnabled(ctx context.Context, connectionID uuid.UUID, listed 
 		withRowSpeech(&cm.ListedModel, row)
 		out = append(out, cm)
 	}
-	return out, nil
+	return out
 }
 
 func capabilitiesOf(row *ent.Model) (*bool, *bool) {

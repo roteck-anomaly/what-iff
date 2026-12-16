@@ -5,6 +5,7 @@
 - The paired Discord route checks both scopes, the exact signed body, server-selected chat, guild and bot identities, and request age.
   The media operation restricts relay downloads to images produced by the matching event and job.
   Only the owner route accepts archive, editor, model catalog and stateless planning operations.
+  The owner-only `providers`, `provider_models` and `save_provider_models` actions use the account-key deployment's connection handler and reject writes on read operations.
   The catalog lists effective reasoning choices, utility service tiers and bridge output presets without exposing connection credentials.
   Only an explicit `include_output_limits` catalog read contacts configured providers for output maxima.
 
