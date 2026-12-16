@@ -678,6 +678,7 @@ func (h *Handler) importPersonalities(ctx context.Context, userID uuid.UUID, zr 
 			Name:              name,
 			SystemPrompt:      pf.SystemPrompt,
 			Scratchpad:        pf.Scratchpad,
+			MemoryPrivacy:     pf.MemoryPrivacy,
 			AutoPinMemories:   pf.AutoPinMemories,
 			CharacterCard:     restoredCard(pf),
 			TurnSettingValues: models.TurnSettingValuesFromStrings(pf.ReasoningEffort, pf.AgentLoop),
@@ -837,7 +838,7 @@ func personalityIDFromArchivePath(name string) uuid.UUID {
 // isMemoryRecordEntry reports whether an archive entry name holds newline-delimited MemoryRecords
 // (as opposed to, e.g., a manifest). Both id collection and remapping key off the same predicate.
 func isMemoryRecordEntry(name string) bool {
-	return name == "chat.json" || name == "user.json" ||
+	return name == "protected.json" || name == "chat.json" || name == "user.json" ||
 		(strings.HasPrefix(name, "personality-") && strings.HasSuffix(name, ".json"))
 }
 
@@ -905,7 +906,7 @@ func remapMemoryArchive(zr *zip.Reader, targetUserID uuid.UUID, chatIDs, persona
 		data := entry.data
 		if isMemoryRecordEntry(name) {
 			var err error
-			data, err = remapMemoryRecords(data, targetUserID, chatIDs, native)
+			data, err = remapMemoryRecords(data, targetUserID, chatIDs, personalityIDs, native)
 			if err != nil {
 				return nil, err
 			}
@@ -950,7 +951,7 @@ func remapMemoryArchive(zr *zip.Reader, targetUserID uuid.UUID, chatIDs, persona
 // nativeIDs is the set (from remapMemoryArchive's resolveNative) of source memory ids the target
 // user already owns; a nil or empty set simply namespaces every record. Reading a nil map is safe
 // in Go, so the nil case needs no special handling here.
-func remapMemoryRecords(data []byte, targetUserID uuid.UUID, chatIDs map[uuid.UUID]uuid.UUID, nativeIDs map[uuid.UUID]struct{}) ([]byte, error) {
+func remapMemoryRecords(data []byte, targetUserID uuid.UUID, chatIDs, personalityIDs map[uuid.UUID]uuid.UUID, nativeIDs map[uuid.UUID]struct{}) ([]byte, error) {
 	var out bytes.Buffer
 	for _, line := range bytes.SplitAfter(data, []byte("\n")) {
 		trimmed := bytes.TrimSpace(line)
@@ -963,7 +964,22 @@ func remapMemoryRecords(data []byte, targetUserID uuid.UUID, chatIDs map[uuid.UU
 			out.Write(line)
 			continue
 		}
-		if record.ChatID != nil {
+		// A missing mapping becomes a zero UUID, which the protected importer
+		// rejects. A coincidentally matching old ID must never grant access.
+		if rule := record.Audience; rule != nil {
+			rule.PersonalityID = personalityIDs[rule.PersonalityID]
+			if rule.PinnedPersonalityID != nil {
+				pin := personalityIDs[*rule.PinnedPersonalityID]
+				rule.PinnedPersonalityID = &pin
+			}
+			for index, source := range rule.AllowedChatIDs {
+				rule.AllowedChatIDs[index] = chatIDs[source]
+			}
+			if record.ChatID != nil {
+				source := chatIDs[*record.ChatID]
+				record.ChatID = &source
+			}
+		} else if record.ChatID != nil {
 			if destinationID, found := chatIDs[*record.ChatID]; found {
 				record.ChatID = &destinationID
 			}

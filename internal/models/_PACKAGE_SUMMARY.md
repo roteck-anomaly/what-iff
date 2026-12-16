@@ -2,6 +2,8 @@
 
 ## Role
 
+- `ArchivedAudience` keeps the visibility, scope, pin and selected conversation IDs together in protected memory exports without a live DM proof.
+
 **Shared API and domain DTOs** used by HTTP handlers, the agent, and datastore adapters — JSON tags and field shapes aligned with `openapi.yaml` and Ent-backed persistence where applicable.
 
 ## Responsibilities

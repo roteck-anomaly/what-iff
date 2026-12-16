@@ -283,3 +283,31 @@ func TestImportConversationSummaryMemoriesContinuesOnEmbeddingFailure(t *testing
 		t.Fatal("expected unavailable embedding generation to be reported as a non-fatal indexing failure")
 	}
 }
+
+// Restoring an account assigns new IDs. No grant may point back into the
+// exporting account, including a child thread omitted from the selection.
+func TestRemapProtectedMemory(t *testing.T) {
+	source, destination, persona := uuid.New(), uuid.New(), uuid.New()
+	chats := map[uuid.UUID]uuid.UUID{source: uuid.New(), destination: uuid.New()}
+	personalities := map[uuid.UUID]uuid.UUID{persona: uuid.New()}
+	record := models.MemoryRecord{ID: uuid.New(), ChatID: &source, Audience: &models.ArchivedAudience{
+		Visibility: models.MemoryVisibilityRestricted, PersonalityID: persona, PinnedPersonalityID: &persona, AllowedChatIDs: []uuid.UUID{destination, uuid.New()},
+	}}
+	data, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remapped, err := remapMemoryRecords(data, uuid.New(), chats, personalities, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored models.MemoryRecord
+	if err := json.Unmarshal(remapped, &restored); err != nil {
+		t.Fatal(err)
+	}
+	rule := restored.Audience
+	if *restored.ChatID != chats[source] || rule.PersonalityID != personalities[persona] || *rule.PinnedPersonalityID != personalities[persona] ||
+		rule.AllowedChatIDs[0] != chats[destination] || rule.AllowedChatIDs[1] != uuid.Nil {
+		t.Fatalf("incorrect destination mapping: %+v", restored)
+	}
+}

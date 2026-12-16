@@ -181,6 +181,7 @@ func (d *Datastore) CreatePersonality(ctx context.Context, userID uuid.UUID, per
 	create := tx.Personality.Create().
 		SetName(personalityModel.Name).
 		SetSystemPrompt(personalityModel.SystemPrompt).
+		SetMemoryPrivacy(personalityModel.MemoryPrivacy).
 		SetScratchpad(personalityModel.Scratchpad).
 		SetUserID(userID).
 		SetExpressionsEnabled(personalityModel.ExpressionsEnabled).

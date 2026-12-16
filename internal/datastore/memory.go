@@ -1894,6 +1894,35 @@ func (d *Datastore) importMemories(
 				continue
 			}
 		}
+		// Validate every destination before sending the text to an embedding
+		// service. Missing mappings skip the entire fact, never just one grant.
+		if rule := c.record.Audience; rule != nil {
+			switch rule.Visibility {
+			case models.MemoryVisibilityLocal, models.MemoryVisibilityPrivate, models.MemoryVisibilityRestricted, models.MemoryVisibilityPublic:
+			default:
+				result.InvalidRecordCount++
+				result.InvalidReasons.MalformedJSON++
+				continue
+			}
+			owned, err := d.dbClient.Personality.Query().Where(entpersonality.ID(rule.PersonalityID), entpersonality.HasUserWith(user.ID(userID))).Exist(ctx)
+			if err != nil {
+				return result, err
+			}
+			if !owned {
+				result.SkippedMissingPersonality++
+				continue
+			}
+			if len(rule.AllowedChatIDs) > 0 {
+				count, err := d.dbClient.Chat.Query().Where(entchat.IDIn(rule.AllowedChatIDs...), entchat.HasOwnerWith(user.ID(userID)), entchat.HasPersonalityWith(entpersonality.ID(rule.PersonalityID))).Count(ctx)
+				if err != nil {
+					return result, err
+				}
+				if count != len(rule.AllowedChatIDs) {
+					result.SkippedMissingChat++
+					continue
+				}
+			}
+		}
 		toPrepare = append(toPrepare, c)
 	}
 	d.logger.Info("memory import filtered candidates",
@@ -2050,6 +2079,16 @@ func (d *Datastore) importPreparedMemories(ctx context.Context, userID uuid.UUID
 		if p.candidate.pinnedPersonalityID != nil {
 			create.SetPinnedPersonalityID(*p.candidate.pinnedPersonalityID)
 		}
+		// Repeat the ownership and pin checks in the write transaction. The
+		// first imported rule also switches on source verification for notes.
+		if rule := p.candidate.record.Audience; rule != nil {
+			audience := models.MemoryAudience{UserID: userID, PersonalityID: rule.PersonalityID, Visibility: rule.Visibility, AllowedChatIDs: rule.AllowedChatIDs}
+			stored, err := d.memoryAudienceForStorage(ctx, tx, userID, audience, p.candidate.chatID != nil, p.candidate.pinnedPersonalityID)
+			if err != nil {
+				return 0, 0, rollbackWith(tx, d.logger, err)
+			}
+			create.SetAudience(stored)
+		}
 		memoryCreates = append(memoryCreates, create)
 	}
 	if err := tx.Memory.CreateBulk(memoryCreates...).
@@ -2204,6 +2243,8 @@ func parseMemoryImportFile(zf *zip.File, logger *zap.Logger) ([]memoryImportCand
 	var scope memory.Scope
 	var pinnedPersonalityID *uuid.UUID
 	switch {
+	case name == "protected.json":
+		// Each protected record carries its own scope and optional pin.
 	case name == "chat.json":
 		scope = memory.ScopeChat
 	case name == "user.json":
@@ -2267,6 +2308,23 @@ func parseMemoryImportFile(zf *zip.File, logger *zap.Logger) ([]memoryImportCand
 			logInvalidMemoryImportRecord(logger, zf.Name, lineNumber, "missing_created_at", rec.ID)
 			continue
 		}
+		// Never interpret a missing or misplaced rule as an ordinary fact.
+		if (name == "protected.json") != (rec.Audience != nil) {
+			invalidCount++
+			invalidReasons.MalformedJSON++
+			continue
+		}
+		if rule := rec.Audience; rule != nil {
+			scope, pinnedPersonalityID = memory.Scope(rule.Scope), rule.PinnedPersonalityID
+			if (scope != memory.ScopeChat && scope != memory.ScopeUser) || rule.PersonalityID == uuid.Nil ||
+				(pinnedPersonalityID != nil && *pinnedPersonalityID != rule.PersonalityID) ||
+				(rule.Visibility == models.MemoryVisibilityLocal && rec.ChatID == nil) ||
+				(rule.Visibility != models.MemoryVisibilityRestricted && len(rule.AllowedChatIDs) != 0) {
+				invalidCount++
+				invalidReasons.MalformedJSON++
+				continue
+			}
+		}
 		if scope == memory.ScopeChat && rec.ChatID == nil {
 			invalidCount++
 			invalidReasons.MissingChatID++
@@ -2281,7 +2339,7 @@ func parseMemoryImportFile(zf *zip.File, logger *zap.Logger) ([]memoryImportCand
 			scope:               scope,
 			pinnedPersonalityID: pinnedPersonalityID,
 		}
-		if scope == memory.ScopeChat {
+		if scope == memory.ScopeChat || rec.Audience != nil {
 			candidate.chatID = rec.ChatID
 		}
 		records = append(records, candidate)
@@ -2450,7 +2508,8 @@ func streamMemorySection(
 // ExportMemories streams all memories for a user as a ZIP archive to w.
 //
 // The ZIP contains one JSONL file per memory category:
-//   - chat.json: chat-scoped memories
+//   - protected.json: labelled facts with their complete audience and scope
+//   - chat.json: unlabelled chat-scoped memories
 //   - user.json: user-scoped unpinned memories
 //   - personality-{uuid}.json: one file per personality with pinned memories
 //
@@ -2487,12 +2546,22 @@ func (d *Datastore) ExportMemories(ctx context.Context, userID uuid.UUID, w io.W
 		}
 	}()
 
+	// An older importer ignores the unfamiliar filename. Never put a second,
+	// unprotected copy into the ordinary chat, user or personality sections.
+	if err = streamMemorySection(ctx, zw, "protected.json", batchSize, func(ctx context.Context, lastCreatedAt time.Time, lastID uuid.UUID) ([]*ent.Memory, error) {
+		return memoryCursorPredicate(lastCreatedAt, lastID)(d.dbClient.Memory.Query().
+			Where(memory.OwnerID(userID), memory.StatusEQ(memory.StatusActive), memory.ScopeIn(memory.ScopeChat, memory.ScopeUser), memory.AudienceNotNil()).
+			WithChat().Order(ent.Asc(memory.FieldCreatedAt), ent.Asc(memory.FieldID)).Limit(batchSize)).All(ctx)
+	}); err != nil {
+		return err
+	}
+
 	// --- chat.json ---
 	if err = streamMemorySection(ctx, zw, "chat.json", batchSize, func(ctx context.Context, lastCreatedAt time.Time, lastID uuid.UUID) ([]*ent.Memory, error) {
 		return memoryCursorPredicate(lastCreatedAt, lastID)(
 			d.dbClient.Memory.Query().
 				Where(
-					memory.HasOwnerWith(user.ID(userID)),
+					memory.HasOwnerWith(user.ID(userID)), memory.AudienceIsNil(),
 					memory.ScopeEQ(memory.ScopeChat),
 					memory.StatusEQ(memory.StatusActive),
 				).
@@ -2510,7 +2579,7 @@ func (d *Datastore) ExportMemories(ctx context.Context, userID uuid.UUID, w io.W
 		return memoryCursorPredicate(lastCreatedAt, lastID)(
 			d.dbClient.Memory.Query().
 				Where(
-					memory.HasOwnerWith(user.ID(userID)),
+					memory.HasOwnerWith(user.ID(userID)), memory.AudienceIsNil(),
 					memory.ScopeEQ(memory.ScopeUser),
 					memory.StatusEQ(memory.StatusActive),
 					memory.PinnedPersonalityIDIsNil(),
@@ -2533,7 +2602,7 @@ func (d *Datastore) ExportMemories(ctx context.Context, userID uuid.UUID, w io.W
 	}
 	if err = d.dbClient.Memory.Query().
 		Where(
-			memory.HasOwnerWith(user.ID(userID)),
+			memory.HasOwnerWith(user.ID(userID)), memory.AudienceIsNil(),
 			memory.ScopeEQ(memory.ScopeUser),
 			memory.StatusEQ(memory.StatusActive),
 			memory.PinnedPersonalityIDNotNil(),
@@ -2559,7 +2628,7 @@ func (d *Datastore) ExportMemories(ctx context.Context, userID uuid.UUID, w io.W
 			return memoryCursorPredicate(lastCreatedAt, lastID)(
 				d.dbClient.Memory.Query().
 					Where(
-						memory.HasOwnerWith(user.ID(userID)),
+						memory.HasOwnerWith(user.ID(userID)), memory.AudienceIsNil(),
 						memory.ScopeEQ(memory.ScopeUser),
 						memory.StatusEQ(memory.StatusActive),
 						memory.PinnedPersonalityIDNotNil(),
@@ -2591,7 +2660,12 @@ func toMemoryRecord(m *ent.Memory) models.MemoryRecord {
 		rec.SourceSpeaker = origin.SpeakerPtr()
 	}
 
-	if m.Scope == memory.ScopeChat && m.Edges.Chat != nil {
+	if rule := m.Audience; rule != nil {
+		rec.Audience = &models.ArchivedAudience{Visibility: models.MemoryVisibility(rule.Visibility), PersonalityID: rule.PersonalityID,
+			AllowedChatIDs: rule.AllowedChatIDs, Scope: string(m.Scope), PinnedPersonalityID: m.PinnedPersonalityID}
+	}
+	// A protected user memory may still need its source for Local visibility.
+	if (m.Scope == memory.ScopeChat || m.Audience != nil) && m.Edges.Chat != nil {
 		chatID := m.Edges.Chat.ID
 		chatName := m.Edges.Chat.Name
 		rec.ChatID = &chatID

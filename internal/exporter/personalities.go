@@ -14,6 +14,7 @@ import (
 // PersonalityInput is a clean, allowlisted personality projection. Personalities carry no secrets,
 // but we still allowlist fields explicitly so future sensitive additions are opt-in, not automatic.
 type PersonalityInput struct {
+	MemoryPrivacy   bool
 	ID              uuid.UUID
 	Name            string
 	SystemPrompt    string
@@ -34,6 +35,7 @@ type PersonalityInput struct {
 // scratchpad is included here (rather than a separate file) so a personality round-trips from a
 // single self-contained document.
 type PersonalityFile struct {
+	MemoryPrivacy   bool      `json:"memory_privacy,omitempty"`
 	ID              uuid.UUID `json:"whatiff_personality_id"`
 	Name            string    `json:"name"`
 	SystemPrompt    string    `json:"system_prompt"`
@@ -70,6 +72,7 @@ func WritePersonalities(tree Tree, ps []PersonalityInput) error {
 			Name:              p.Name,
 			SystemPrompt:      p.SystemPrompt,
 			Scratchpad:        p.Scratchpad,
+			MemoryPrivacy:     p.MemoryPrivacy,
 			AutoPinMemories:   p.AutoPinMemories,
 			CreatedAt:         p.CreatedAt.UTC(),
 			UpdatedAt:         p.UpdatedAt.UTC(),

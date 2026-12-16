@@ -7,6 +7,8 @@ source UUIDs for clone-style restore.
 
 ## What it produces (into a `Tree` sink)
 
+- Personality exports carry the memory privacy switch and omit protected scratchpad prose.
+
 - `conversations.json` — Anthropic (Claude) shape, so exports round-trip back through our own importer
   (`internal/handlers/chat/anthropic_import.go`). `chat.ID` is emitted only as the dedup `uuid`, never
   persisted as a DB key on import. Optional `whatiff_*` fields preserve checkpoint/window, personality

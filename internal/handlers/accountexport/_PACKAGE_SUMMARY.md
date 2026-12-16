@@ -1,6 +1,9 @@
 # Package: `internal/handlers/accountexport`
 
 ## Role
+
+- Protected memory imports remap the personality, pin, source and each selected chat before validation.
+  Missing mappings cannot reuse the original IDs.
 Authenticated user account portability: ZIP export by email, a separate files export by email, and additive ZIP import.
 
 ## Responsibilities

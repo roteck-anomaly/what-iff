@@ -2,6 +2,10 @@
 
 ## Role
 
+- Only protected.json carries labelled facts in a memory ZIP.
+  Restore validates destinations before embedding and applies the audience in the insert transaction.
+  Plain account exports omit protected checkpoint prose and reopen the message window.
+
 Application **repository layer** over Ent: CRUD, ownership checks, pagination, vector search, quotas, and encrypted token storage for MCP and other secrets.
 
 ## Responsibilities

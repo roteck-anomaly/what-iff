@@ -1583,3 +1583,65 @@ func TestCheckpointNotesRequireEverySource(t *testing.T) {
 }
 
 // ------- /
+
+// A restore must never leave an unrestricted second copy in a legacy section.
+// Use separate stores so the normal duplicate check cannot hide a missing grant.
+func TestProtectedMemoryArchive(t *testing.T) {
+	ctx := context.Background()
+	source, closeSource := newMemoryTestDatastore(t)
+	defer closeSource()
+	target, closeTarget := newMemoryTestDatastore(t)
+	defer closeTarget()
+	userID, personalityID, chatID, destinationID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, store := range []*Datastore{source, target} {
+		createTestUser(t, store, userID)
+		createTestPersonality(t, store, personalityID, userID)
+		for _, id := range []uuid.UUID{chatID, destinationID} {
+			createTestChat(t, store, id, userID)
+			require.NoError(t, store.dbClient.Chat.UpdateOneID(id).SetPersonalityID(personalityID).Exec(ctx))
+		}
+	}
+	rules := make(map[uuid.UUID]models.MemoryAudience)
+	for _, visibility := range []models.MemoryVisibility{models.MemoryVisibilityPrivate, models.MemoryVisibilityRestricted, models.MemoryVisibilityLocal, models.MemoryVisibilityPublic} {
+		rule := models.MemoryAudience{Visibility: visibility, PersonalityID: personalityID, UserID: userID}
+		if visibility == models.MemoryVisibilityRestricted {
+			rule.AllowedChatIDs = []uuid.UUID{destinationID}
+		}
+		created, err := source.CreateMemory(ctx, userID, models.Memory{Content: string(visibility), ChatID: chatID, Scope: string(entmemory.ScopeChat), Audience: &rule}, nil, personalityID)
+		require.NoError(t, err)
+		rules[created.ID] = rule
+	}
+	var archive bytes.Buffer
+	require.NoError(t, source.ExportMemories(ctx, userID, &archive))
+	reader, err := zip.NewReader(bytes.NewReader(archive.Bytes()), int64(archive.Len()))
+	require.NoError(t, err)
+	for _, entry := range reader.File {
+		if entry.Name != "protected.json" {
+			require.Zero(t, entry.UncompressedSize64)
+		}
+	}
+	result, err := target.ImportMemories(ctx, userID, reader, func(context.Context, string) ([]float32, error) { return []float32{1, 2}, nil })
+	require.NoError(t, err)
+	require.Equal(t, 4, result.ImportedCount)
+	for id, rule := range rules {
+		restored, err := target.GetMemory(ctx, userID, id)
+		require.NoError(t, err)
+		require.Equal(t, &rule, restored.Audience)
+		require.Equal(t, chatID, restored.ChatID)
+	}
+
+	// The importer must discard missing rules and dangling allowed destinations
+	// before it sends any of their contents to the embedding provider.
+	record := models.MemoryRecord{ID: uuid.New(), Content: "unmapped", CreatedAt: time.Now(), ChatID: &chatID}
+	missing, err := json.Marshal(record)
+	require.NoError(t, err)
+	record.Audience = &models.ArchivedAudience{Visibility: models.MemoryVisibilityRestricted, Scope: string(entmemory.ScopeChat), PersonalityID: personalityID, AllowedChatIDs: []uuid.UUID{uuid.New()}}
+	unmapped, err := json.Marshal(record)
+	require.NoError(t, err)
+	invalid := buildZipReaderForTest(t, map[string]string{"protected.json": string(missing) + "\n" + string(unmapped)})
+	result, err = target.ImportMemories(ctx, userID, invalid, func(context.Context, string) ([]float32, error) { return nil, errors.New("unexpected embedding") })
+	require.NoError(t, err)
+	require.Equal(t, 1, result.InvalidRecordCount)
+	require.Equal(t, 1, result.SkippedMissingChat)
+	require.Zero(t, result.ImportedCount)
+}

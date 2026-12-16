@@ -179,10 +179,19 @@ func (d *Datastore) exportConversationInput(ctx context.Context, c *ent.Chat) (e
 			return exporter.ConversationInput{}, err
 		}
 		for _, r := range rows {
+			// A plain-text export cannot authenticate the source revisions on
+			// restore. Leave protected notes for the next verified checkpoint.
+			if r.Sources != nil || (c.Edges.Personality != nil && c.Edges.Personality.MemoryPrivacy) {
+				continue
+			}
 			sandboxScratchpads = append(sandboxScratchpads, exporter.SandboxScratchpadInput{PersonalityID: r.PersonalityID, Content: r.Content})
 		}
 	}
 
+	if c.Edges.Personality != nil && c.Edges.Personality.MemoryPrivacy {
+		// With no portable summary, keep the full conversation window.
+		c.CheckpointSummary, c.CheckpointUserMessageCount, c.LastCheckpointAt = "", 0, nil
+	}
 	effort, loop := turnSettingsFromEnt(c.ReasoningEffort, c.AgentLoop).Strings()
 	return exporter.ConversationInput{
 		ID:                         c.ID,
@@ -246,10 +255,13 @@ func (d *Datastore) ExportPersonalityInputs(ctx context.Context, userID uuid.UUI
 			ID:              p.ID,
 			Name:            p.Name,
 			SystemPrompt:    p.SystemPrompt,
-			Scratchpad:      p.Scratchpad,
+			MemoryPrivacy:   p.MemoryPrivacy,
 			AutoPinMemories: p.AutoPinMemories,
 			CreatedAt:       p.CreatedAt,
 			UpdatedAt:       p.UpdatedAt,
+		}
+		if !p.MemoryPrivacy && p.ScratchpadSources == nil {
+			in.Scratchpad = p.Scratchpad
 		}
 		in.ReasoningEffort, in.AgentLoop = turnSettingsFromEnt(p.ReasoningEffort, p.AgentLoop).Strings()
 		if p.Edges.Card != nil {

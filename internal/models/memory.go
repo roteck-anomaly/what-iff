@@ -308,14 +308,26 @@ type MemoryEmbeddingCandidate struct {
 	CreatedAt time.Time
 }
 
+// ArchivedAudience travels only in protected.json. Keeping scope and pin beside
+// the grant lets older readers ignore the whole fact instead of losing its rule.
+// Ownership comes from the importing account. No live Discord proof is portable.
+type ArchivedAudience struct {
+	Visibility          MemoryVisibility `json:"visibility"`
+	PersonalityID       uuid.UUID        `json:"personality_id"`
+	AllowedChatIDs      []uuid.UUID      `json:"allowed_chat_ids,omitempty"`
+	Scope               string           `json:"scope"`
+	PinnedPersonalityID *uuid.UUID       `json:"pinned_personality_id,omitempty"`
+}
+
 // MemoryRecord is a single memory in the export (used inside each section).
 // The Chat edge must be preloaded (WithChat) for ChatID and ChatName to populate.
 type MemoryRecord struct {
-	ID        uuid.UUID  `json:"id"`
-	Content   string     `json:"content"`
-	ChatID    *uuid.UUID `json:"chat_id,omitempty"`
-	ChatName  *string    `json:"chat_name,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
+	Audience  *ArchivedAudience `json:"audience,omitempty"`
+	ID        uuid.UUID         `json:"id"`
+	Content   string            `json:"content"`
+	ChatID    *uuid.UUID        `json:"chat_id,omitempty"`
+	ChatName  *string           `json:"chat_name,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
 	// Provenance and SourceSpeaker round-trip too; absent in old exports, which import as user.
 	Provenance    MemoryProvenance `json:"provenance,omitempty"`
 	SourceSpeaker *string          `json:"source_speaker,omitempty"`

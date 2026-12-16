@@ -50,7 +50,9 @@ To edit it, open **Personalities** in the sidebar, pick your personality, and se
 
 The scratchpad is your personality's own notebook: who you are, what you're working on, what you like, and anything it has learned about working with you. Think of it as the sticky notes on its desk.
 
-The important part: **there's one scratchpad per personality, shared by all of its threads.** Mention your new job in one thread, and once it's in the scratchpad, your personality knows about it in every other thread too. That's the main way context crosses between conversations.
+**If your bridge uses memory privacy**, only notes with verified sources can be shared. A sandbox has its own scratchpad. Backups keep protected facts and their permissions in `protected.json`. Restore the personality and all selected conversations together. A missing destination can cause a fact to be skipped. Protected summaries and scratchpads are rebuilt from the conversation. The archive contains readable text, so keep it private.
+
+For ordinary account threads, **there's one scratchpad per personality.** Mention your new job in one thread, and once it's in the scratchpad, your personality knows about it in every other thread too. That's the main way context crosses between conversations.
 
 ![The Scratchpad tab beside a thread, titled Vix's Scratchpad, with notes about Sam, a note that it autosaves and is shared by every thread with this personality, and Copy to composer and Save now buttons](images/memory-and-context/scratchpad-tab@2x.png)
 *The Scratchpad tab, open beside a thread.*
