@@ -3,6 +3,7 @@
 ## Role
 
 - The paired Discord route checks both scopes, the exact signed body, server-selected chat, guild and bot identities, and request age.
+  The media operation restricts relay downloads to images produced by the matching event and job.
   Only the owner route accepts editor, model catalog and stateless planning operations.
 
 HTTP handlers for the **webhook surface**: static-token management for the signed-in user, and the scoped routes an outside integration calls with that token.

@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
+	"github.com/theimaginaryfoundation/what-iff/internal/storage"
 )
 
 type Provider interface {
@@ -32,6 +33,7 @@ type Provider interface {
 }
 
 type MessageAgent interface {
+	FileStore() storage.FileStore
 	Complete(ctx context.Context, request models.CompletionRequest) (*models.Completion, error)
 	HandleUserMessage(ctx context.Context, request models.ChatMessage) (*models.ChatMessageResponse, error)
 	HandleAgentJobPromptAsync(ctx context.Context, chatID uuid.UUID, prompt string, modelOverrideID *uuid.UUID, personalityOverrideID *uuid.UUID) (*models.ChatMessageResponse, error)

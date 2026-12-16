@@ -17,11 +17,14 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/internal/metering"
 	"github.com/theimaginaryfoundation/what-iff/internal/middleware"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
+	"github.com/theimaginaryfoundation/what-iff/internal/relaykit"
 )
 
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
+	JobID         uuid.UUID                    `json:"job_id"`
+	ResultID      uuid.UUID                    `json:"result_id"`
 	Task          models.DiscordTask           `json:"task"`
 	Utilities     []models.UtilityModelSetting `json:"utilities"`
 	Action        string                       `json:"action"`
@@ -138,6 +141,57 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		h.handleWebhookUserMode(w, ctx, message, chatID, turn)
 		return
 	}
+
+	// ----[ Pictures produced by this exact Discord exchange ]----\
+	// A file ID, gallery path or model-supplied URL is never a download capability. The original event determines
+	// the user message ID. Its job and resulting assistant message must both belong to the signed destination.
+	if request.Action == "media" {
+		if request.MessageID == 0 || request.JobID == uuid.Nil || request.ResultID == uuid.Nil {
+			deny()
+			return
+		}
+		chat, err := h.provider.GetChat(ctx, userID, chatID)
+		if err != nil || !chat.IsSandboxed() || chat.Archived == nil || *chat.Archived || chat.PersonalityID != binding.PersonalityID {
+			deny()
+			return
+		}
+		if external, err := h.provider.IsExternalRelayChat(ctx, userID, chatID); err != nil || external {
+			deny()
+			return
+		}
+		source := uuid.NewSHA1(chatID, []byte("discord-dm:"+strconv.FormatUint(request.MessageID, 10)))
+		job, err := h.provider.GetJob(ctx, userID, request.JobID)
+		if err != nil || job.JobType != "chat_message" || job.Reference != source.String() || job.ResultID == nil || *job.ResultID != request.ResultID {
+			deny()
+			return
+		}
+		reply, err := h.provider.GetChatMessage(ctx, userID, request.ResultID)
+		if err != nil || reply.ID != request.ResultID || reply.ChatID != chatID || reply.Origin != models.MessageOriginAssistant {
+			deny()
+			return
+		}
+
+		// Share the native relay's storage and size checks. Exclude existing gallery copies and files the agent merely
+		// opened for reference, and verify the actual image bytes before returning anything to the bot.
+		output := &models.ChatMessage{}
+		for _, attachment := range reply.Attachments {
+			if attachment != nil && !attachment.ContextOnly && attachment.OriginalID == nil && strings.HasPrefix(attachment.FileType, "image/") {
+				output.Attachments = append(output.Attachments, attachment)
+			}
+		}
+		files, skipped := relaykit.LoadReplyFiles(ctx, h.agent.FileStore(), output, 4, 8<<20, h.logger)
+		images := make([][]byte, 0, len(files))
+		for _, file := range files {
+			switch http.DetectContentType(file.Data) {
+			case "image/jpeg", "image/png", "image/gif", "image/webp":
+				images = append(images, file.Data)
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"images": images, "skipped": len(skipped) + len(files) - len(images)})
+		return
+	}
+	// ------- /
 
 	// ----[ Private panel and planning requests ]----\
 	// These operations use the configured owner route, never a guild route.

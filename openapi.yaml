@@ -8694,7 +8694,8 @@ paths:
       summary: Run a signed operation for a paired Discord sandbox
       description: |
         Requires chat:read, messages:write and a separate server-configured bridge pairing.
-        Sign the exact body as specified in docs/integrations.md. Only message accepts guild routes.
+        Sign the exact body as specified in docs/integrations.md. Only message and media accept guild routes.
+        Media returns pictures from the exact signed event, job and assistant result.
         List and save manage individual facts. Think runs a metered stateless completion.
         Models lists chat models available to this account.
       tags: [Webhooks]
@@ -8711,7 +8712,9 @@ paths:
               type: object
               required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
               properties:
-                action: {type: string, enum: [message, list, save, think, models]}
+                action: {type: string, enum: [message, list, save, think, models, media]}
+                job_id: {type: string, format: uuid}
+                result_id: {type: string, format: uuid}
                 timestamp: {type: integer, format: int64}
                 user_id: {type: string, format: uuid}
                 personality_id: {type: string, format: uuid}

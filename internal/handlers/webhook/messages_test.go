@@ -21,6 +21,7 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/internal/datastore"
 	"github.com/theimaginaryfoundation/what-iff/internal/middleware"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
+	"github.com/theimaginaryfoundation/what-iff/internal/storage"
 	"go.uber.org/zap"
 )
 
@@ -318,6 +319,35 @@ func TestOwnerDMProof(t *testing.T) {
 	denied(binding.UserID, binding.ThreadID, request, timestamp)
 }
 
+// The reply download fixture records every object read. An assistant response can include a gallery reference
+// beside its generated image. The object behind that reference must never even be requested from storage.
+type discordFixture struct {
+	*mockProvider
+	storage.FileStore
+	chat *models.Chat
+	keys []string
+}
+
+func (fixture *discordFixture) GetChat(context.Context, uuid.UUID, uuid.UUID) (*models.Chat, error) {
+	return fixture.chat, nil
+}
+
+func (fixture *discordFixture) IsExternalRelayChat(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return false, nil
+}
+
+func (fixture *discordFixture) DownloadFile(_ context.Context, key string) ([]byte, error) {
+	fixture.keys = append(fixture.keys, key)
+	return []byte("GIF89a"), nil
+}
+
+type discordMediaAgent struct {
+	*mockAgent
+	store storage.FileStore
+}
+
+func (agent *discordMediaAgent) FileStore() storage.FileStore { return agent.store }
+
 // Exercise the real scoped route and dispatch. A guild message by the owner is
 // still a guild event. Changing its text or moving its signature to the DM fails.
 func TestSignedDiscordDispatch(t *testing.T) {
@@ -331,7 +361,9 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	agent := &mockAgent{handleUserMessageFn: func(ctx context.Context, message models.ChatMessage) (*models.ChatMessageResponse, error) {
 		return &models.ChatMessageResponse{ID: message.DiscordTurn.EventID, JobID: "test"}, nil
 	}}
-	handler := NewHandler(&mockProvider{}, agent, zap.NewNop())
+	archived := false
+	fixture := &discordFixture{mockProvider: &mockProvider{}, chat: &models.Chat{PersonalityID: binding.PersonalityID, ContextScope: models.ContextScopeSandbox, Archived: &archived}}
+	handler := NewHandler(fixture, &discordMediaAgent{mockAgent: agent, store: fixture}, zap.NewNop())
 	post := func(scopes []models.WebhookScope, pathID, signatureID uuid.UUID, request discordRequest, alter bool) int {
 		t.Helper()
 		body, err := json.Marshal(request)
@@ -361,6 +393,36 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	require.Nil(t, agent.lastUserMessageInput)
 	require.Equal(t, 202, post(models.AllWebhookScopes, channel, channel, event, false))
 	require.False(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
+	// Media requires the original event, an account-owned job and its actual result in this sandbox.
+	source := agent.lastUserMessageInput.DiscordTurn.EventID
+	event.Action, event.JobID, event.ResultID = "media", uuid.New(), uuid.New()
+	job := &models.Job{JobType: "chat_message", Reference: source.String(), ResultID: &event.ResultID}
+	fixture.getJobFn = func(_ context.Context, userID, id uuid.UUID) (*models.Job, error) {
+		require.Equal(t, testOwner, userID)
+		require.Equal(t, event.JobID, id)
+		return job, nil
+	}
+	reply := &models.ChatMessage{ID: event.ResultID, Origin: models.MessageOriginAssistant, ChatID: channel, Attachments: []*models.FileAttachment{
+		{FileType: "image/gif", S3Key: "generated"},
+		{FileType: "image/gif", S3Key: "reference", ContextOnly: true},
+		{FileType: "image/gif", S3Key: "gallery", OriginalID: &event.JobID},
+		{FileType: "text/plain", S3Key: "notes"},
+	}}
+	fixture.getMessageFn = func(_ context.Context, userID, id uuid.UUID) (*models.ChatMessage, error) {
+		require.Equal(t, testOwner, userID)
+		require.Equal(t, event.ResultID, id)
+		return reply, nil
+	}
+	require.Equal(t, 200, post(models.AllWebhookScopes, channel, channel, event, false))
+	event.MessageID++
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	event.MessageID--
+	reply.ChatID = binding.ThreadID
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	reply.ChatID, reply.Origin = channel, models.MessageOriginUser
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	require.Equal(t, []string{"generated"}, fixture.keys)
+
 	event.Action = "list"
 	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
 	event.Action, event.GuildID, event.ChannelID, event.AuthorID = "message", 0, 33, 77

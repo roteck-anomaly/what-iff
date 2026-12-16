@@ -13291,7 +13291,8 @@ export interface paths {
         /**
          * Run a signed operation for a paired Discord sandbox
          * @description Requires chat:read, messages:write and a separate server-configured bridge pairing.
-         *     Sign the exact body as specified in docs/integrations.md. Only message accepts guild routes.
+         *     Sign the exact body as specified in docs/integrations.md. Only message and media accept guild routes.
+         *     Media returns pictures from the exact signed event, job and assistant result.
          *     List and save manage individual facts. Think runs a metered stateless completion.
          *     Models lists chat models available to this account.
          */
@@ -13310,7 +13311,11 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "save" | "think" | "models";
+                        action: "message" | "list" | "save" | "think" | "models" | "media";
+                        /** Format: uuid */
+                        job_id?: string;
+                        /** Format: uuid */
+                        result_id?: string;
                         /** Format: int64 */
                         timestamp: number;
                         /** Format: uuid */
