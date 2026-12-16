@@ -336,6 +336,19 @@ func (fixture *discordFixture) IsExternalRelayChat(context.Context, uuid.UUID, u
 	return false, nil
 }
 
+// Exercise each reasoning mode and the difference between a native model and a custom connection.
+func (fixture *discordFixture) ListModelsForUser(context.Context, uuid.UUID) ([]*models.Model, error) {
+	connectionID := uuid.New()
+	return []*models.Model{
+		{Name: "gpt-5", Provider: "openai", ReasoningSupport: models.ReasoningSupportOptional},
+		{Name: "toggle", Provider: "xiaomi", ReasoningSupport: models.ReasoningSupportToggle},
+		{Name: "always", Provider: "anthropic", ReasoningSupport: models.ReasoningSupportAlways},
+		{Name: "plain", Provider: "google", ReasoningSupport: models.ReasoningSupportNone},
+		{Name: "gpt-5", Provider: "openai", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportOptional},
+		{Name: "removed", Deleted: true}, {Name: "voice", Kind: models.ModelKindSpeech},
+	}, nil
+}
+
 func (fixture *discordFixture) DownloadFile(_ context.Context, key string) ([]byte, error) {
 	fixture.keys = append(fixture.keys, key)
 	return []byte("GIF89a"), nil
@@ -381,6 +394,27 @@ func TestSignedDiscordDispatch(t *testing.T) {
 		incoming.Header.Set("X-Discord-Bridge-Signature", hex.EncodeToString(mac.Sum(nil)))
 		response := httptest.NewRecorder()
 		readRouter(handler, scopes).ServeHTTP(response, incoming)
+		// Inspect the signed response itself so missing arrays and an accidental null both fail the contract.
+		if request.Action == "models" && response.Code == http.StatusOK {
+			var catalog struct {
+				Models []struct {
+					Efforts []string `json:"reasoning_efforts"`
+					Tiers   []string `json:"service_tiers"`
+					Limits  []int    `json:"output_token_limits"`
+				} `json:"models"`
+			}
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &catalog))
+			require.Len(t, catalog.Models, 5)
+			for index, expected := range [][]string{{"off", "low", "medium", "high"}, {"off", "medium"}, {"low", "medium", "high"}, {}, {}} {
+				require.Equal(t, expected, catalog.Models[index].Efforts)
+				require.Equal(t, []int{512, 1024, 2048, 4096, 8192, 16384, 32768}, catalog.Models[index].Limits)
+				if index == 0 {
+					require.Equal(t, []string{"priority", "flex"}, catalog.Models[index].Tiers)
+				} else {
+					require.Equal(t, []string{}, catalog.Models[index].Tiers)
+				}
+			}
+		}
 		return response.Code
 	}
 	event := discordRequest{Action: "message", Timestamp: time.Now().Unix(), UserID: testOwner, PersonalityID: binding.PersonalityID,
@@ -430,6 +464,8 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event.AuthorID = 11
 	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	require.True(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
+	event.Action = "models"
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	_, allowed := verifyOwnerDM(testOwner, channel, models.WebhookChatMessageRequest{Mode: models.WebhookMessageModeUser}, time.Now().Unix())
 	require.False(t, allowed)
 }

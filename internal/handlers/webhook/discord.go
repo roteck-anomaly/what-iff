@@ -20,6 +20,9 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/internal/relaykit"
 )
 
+// The model catalog has no provider-specific output maximum. This ceiling applies to signed bridge requests.
+const discordOutputLimit = 32768
+
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
@@ -109,7 +112,7 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	turn := &models.VerifiedDiscordTurn{UserID: userID, ChatID: chatID, PersonalityID: binding.PersonalityID, PairedChats: paired}
-	if request.Task.MaxOutputTokens < 0 || request.Task.MaxOutputTokens > 32768 || (request.Task.ReasoningEffort != "" && !request.Task.ReasoningEffort.Valid()) {
+	if request.Task.MaxOutputTokens < 0 || request.Task.MaxOutputTokens > discordOutputLimit || (request.Task.ReasoningEffort != "" && !request.Task.ReasoningEffort.Valid()) {
 		deny()
 		return
 	}
@@ -256,11 +259,39 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			deny()
 			return
 		}
+		// Keep the existing power-of-two presets inside the same bounds that apply to a signed turn.
+		// Zero is the caller's separate Default choice and never an explicit output limit.
+		limits := []int{}
+		for limit := 512; limit <= discordOutputLimit; limit *= 2 {
+			if limit >= models.MinTurnMaxOutputTokens {
+				limits = append(limits, limit)
+			}
+		}
 		choices := make([]map[string]any, 0, len(available))
 		for _, model := range available {
-			if !model.Deleted && model.EffectiveKind() == models.ModelKindChat {
-				choices = append(choices, map[string]any{"id": model.ID, "name": model.Name, "provider": model.Provider, "connection": model.ConnectionName, "vision": model.VisionSupport})
+			if model.Deleted || model.EffectiveKind() != models.ModelKindChat {
+				continue
 			}
+			// Use the agent's effort mapping, including any administrator override. An always-on model
+			// excludes Off. A toggle model exposes only Off and Medium (On). Custom connections have
+			// no verified controls in WhatIff's background model picker.
+			efforts := []models.ReasoningEffort{}
+			tiers := []models.UtilityServiceTier{}
+			if model.ConnectionID == nil {
+				for _, effort := range models.ReasoningEfforts {
+					if models.EffectiveReasoningEffort(model.ReasoningSupport, effort) == effort {
+						efforts = append(efforts, effort)
+					}
+				}
+				// Only the native Responses route passes a service tier to a utility call.
+				if models.UsesOpenAIResponsesAPI(model.Provider, model.Name) {
+					tiers = append(tiers, models.UtilityServiceTierPriority, models.UtilityServiceTierFlex)
+				}
+			}
+			choices = append(choices, map[string]any{
+				"id": model.ID, "name": model.Name, "provider": model.Provider, "connection": model.ConnectionName, "vision": model.VisionSupport,
+				"reasoning_efforts": efforts, "service_tiers": tiers, "output_token_limits": limits,
+			})
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"models": choices})
 	case "think":

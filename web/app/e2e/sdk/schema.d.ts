@@ -13295,6 +13295,9 @@ export interface paths {
          *     Media returns pictures from the exact signed event, job and assistant result.
          *     List and save manage individual facts. Think runs a metered stateless completion.
          *     Models lists chat models available to this account.
+         *     Each entry includes reasoning_efforts and service_tiers (string arrays, empty when unavailable)
+         *     and output_token_limits (integer array of bridge presets, independent of provider limits).
+         *     Empty effort or tier and zero tokens use defaults.
          */
         post: {
             parameters: {
