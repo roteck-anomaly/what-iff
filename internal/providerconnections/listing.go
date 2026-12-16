@@ -40,6 +40,8 @@ const (
 // ListedModel is one model a connection's provider offers.
 type ListedModel struct {
 	ID string `json:"id"`
+	// OutputLimit is internal catalog metadata. Zero means the provider gave no explicit output maximum.
+	OutputLimit int `json:"-"`
 	// DisplayName is the provider's own name for the model, when it gives one.
 	DisplayName string `json:"display_name,omitempty"`
 	// ToolSupport and VisionSupport are what the provider reports about the
@@ -59,6 +61,11 @@ type ListedModel struct {
 // some providers add beyond the id: OpenRouter's name, supported parameters and
 // input modalities.
 type reportedCapabilities struct {
+	MaxOutputTokens     int `json:"max_output_tokens"`
+	MaxCompletionTokens int `json:"max_completion_tokens"`
+	TopProvider         struct {
+		MaxCompletionTokens int `json:"max_completion_tokens"`
+	} `json:"top_provider"`
 	Name                string   `json:"name"`
 	SupportedParameters []string `json:"supported_parameters"`
 	Architecture        struct {
@@ -76,6 +83,12 @@ func listedFromOpenAI(id, raw string) ListedModel {
 	}
 	if extra.Name != "" && extra.Name != id {
 		m.DisplayName = extra.Name
+	}
+	// Some compatible catalogs describe only context length. Never use that as a reply limit.
+	for _, limit := range []int{extra.MaxOutputTokens, extra.MaxCompletionTokens, extra.TopProvider.MaxCompletionTokens} {
+		if limit > 0 && (m.OutputLimit == 0 || limit < m.OutputLimit) {
+			m.OutputLimit = limit
+		}
 	}
 	if extra.SupportedParameters != nil {
 		tools := slices.Contains(extra.SupportedParameters, "tools")
@@ -486,7 +499,16 @@ func (l *Lister) listAnthropic(ctx context.Context, baseURL, key string) ([]List
 			return out, err
 		}
 		for _, m := range page.Data {
-			out = append(out, ListedModel{ID: m.ID, DisplayName: m.DisplayName})
+			// The installed SDK retains this newer Anthropic field in its raw response.
+			// A missing, null or invalid limit leaves the model available with an unknown maximum.
+			listed := ListedModel{ID: m.ID, DisplayName: m.DisplayName}
+			var metadata struct {
+				MaxTokens int `json:"max_tokens"`
+			}
+			if json.Unmarshal([]byte(m.RawJSON()), &metadata) == nil && metadata.MaxTokens > 0 {
+				listed.OutputLimit = metadata.MaxTokens
+			}
+			out = append(out, listed)
 		}
 		// Go on only when the server says there is more and the cursor moved.
 		if !page.HasMore || page.LastID == "" || page.LastID == lastID || len(out) >= maxListModels {

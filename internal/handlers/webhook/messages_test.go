@@ -343,9 +343,9 @@ func (fixture *discordFixture) ListModelsForUser(context.Context, uuid.UUID) ([]
 		{Name: "gpt-5", Provider: "openai", ReasoningSupport: models.ReasoningSupportOptional},
 		{Name: "toggle", Provider: "xiaomi", ReasoningSupport: models.ReasoningSupportToggle},
 		{Name: "always", Provider: "anthropic", ReasoningSupport: models.ReasoningSupportAlways},
-		{Name: "plain", Provider: "google", ReasoningSupport: models.ReasoningSupportNone},
+		{ID: uuid.New(), Name: "plain", Provider: "google", ReasoningSupport: models.ReasoningSupportNone},
 		{Name: "gpt-5", Provider: "openai", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportOptional},
-		{Name: "claude-sonnet-5-5", Provider: "anthropic", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportAlways},
+		{ID: uuid.New(), Name: "claude-sonnet-5-5", Provider: "anthropic", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportAlways},
 		{Name: "removed", Deleted: true}, {Name: "voice", Kind: models.ModelKindSpeech},
 	}, nil
 }
@@ -399,16 +399,32 @@ func TestSignedDiscordDispatch(t *testing.T) {
 		if request.Action == "models" && response.Code == http.StatusOK {
 			var catalog struct {
 				Models []struct {
-					Efforts []string `json:"reasoning_efforts"`
-					Tiers   []string `json:"service_tiers"`
-					Limits  []int    `json:"output_token_limits"`
+					Efforts       []string `json:"reasoning_efforts"`
+					Tiers         []string `json:"service_tiers"`
+					Limits        []int    `json:"output_token_limits"`
+					ProviderLimit *int     `json:"provider_output_limit"`
+					Minimum       int      `json:"min_output_tokens"`
+					Maximum       int      `json:"max_output_tokens"`
 				} `json:"models"`
 			}
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &catalog))
 			require.Len(t, catalog.Models, 6)
 			for index, expected := range [][]string{{"off", "low", "medium", "high"}, {"off", "medium"}, {"low", "medium", "high"}, {}, {}, {"low", "medium", "high"}} {
 				require.Equal(t, expected, catalog.Models[index].Efforts)
-				require.Equal(t, []int{512, 1024, 2048, 4096, 8192, 16384, 32768}, catalog.Models[index].Limits)
+				model := catalog.Models[index]
+				require.Equal(t, models.MinTurnMaxOutputTokens, model.Minimum)
+				if request.IncludeOutputLimits && index == 3 {
+					require.Equal(t, 3000, model.Maximum)
+					require.Equal(t, []int{512, 1024, 2048}, model.Limits)
+				} else {
+					require.Equal(t, 32768, model.Maximum)
+					require.Equal(t, []int{512, 1024, 2048, 4096, 8192, 16384, 32768}, model.Limits)
+				}
+				if request.IncludeOutputLimits && index == 5 {
+					require.Equal(t, 64000, *model.ProviderLimit)
+				} else if index != 3 {
+					require.Nil(t, model.ProviderLimit)
+				}
 				if index == 0 {
 					require.Equal(t, []string{"priority", "flex"}, catalog.Models[index].Tiers)
 				} else {
@@ -466,7 +482,17 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	require.True(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
 	event.Action = "models"
+	refreshes := 0
+	handler.OutputLimits = func(_ context.Context, userID uuid.UUID, available []*models.Model) map[uuid.UUID]int {
+		require.Equal(t, testOwner, userID)
+		refreshes++
+		return map[uuid.UUID]int{available[3].ID: 3000, available[5].ID: 64000}
+	}
 	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	require.Zero(t, refreshes)
+	event.IncludeOutputLimits = true
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	require.Equal(t, 1, refreshes)
 	_, allowed := verifyOwnerDM(testOwner, channel, models.WebhookChatMessageRequest{Mode: models.WebhookMessageModeUser}, time.Now().Unix())
 	require.False(t, allowed)
 }

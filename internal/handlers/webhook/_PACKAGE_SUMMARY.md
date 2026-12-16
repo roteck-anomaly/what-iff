@@ -6,6 +6,7 @@
   The media operation restricts relay downloads to images produced by the matching event and job.
   Only the owner route accepts archive, editor, model catalog and stateless planning operations.
   The catalog lists effective reasoning choices, utility service tiers and bridge output presets without exposing connection credentials.
+  Only an explicit `include_output_limits` catalog read contacts configured providers for output maxima.
 
 HTTP handlers for the **webhook surface**: static-token management for the signed-in user, and the scoped routes an outside integration calls with that token.
 

@@ -13296,7 +13296,9 @@ export interface paths {
          *     List and save manage individual facts. Think runs a metered stateless completion.
          *     Models lists chat models available to this account.
          *     Each entry includes reasoning_efforts and service_tiers (string arrays, empty when unavailable)
-         *     and output_token_limits (integer array of bridge presets, independent of provider limits).
+         *     and output_token_limits (integer array of presets), min_output_tokens and max_output_tokens
+         *     (inclusive custom range) and provider_output_limit (reported maximum or null if unknown).
+         *     The bridge ceiling is 32768. A lower reported maximum narrows the editable range.
          *     Empty effort or tier and zero tokens use defaults.
          */
         post: {
@@ -13315,6 +13317,8 @@ export interface paths {
                     "application/json": {
                         /** @enum {string} */
                         action: "message" | "list" | "save" | "think" | "models" | "media" | "archive";
+                        /** @description On models requests only. Read explicit output limits from account connections. */
+                        include_output_limits?: boolean;
                         /** @description Enable ordinary fact recall and saving for this turn. */
                         remember?: boolean;
                         /**

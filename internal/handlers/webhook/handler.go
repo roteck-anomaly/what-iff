@@ -1,8 +1,10 @@
 package webhook
 
 import (
+	"context"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/theimaginaryfoundation/what-iff/internal/middleware"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
@@ -10,9 +12,11 @@ import (
 )
 
 type Handler struct {
-	provider Provider
-	agent    MessageAgent
-	logger   *zap.Logger
+	// OutputLimits is wired only by servers with access to the account's connection resolver.
+	OutputLimits func(context.Context, uuid.UUID, []*models.Model) map[uuid.UUID]int
+	provider     Provider
+	agent        MessageAgent
+	logger       *zap.Logger
 }
 
 func NewHandler(provider Provider, agent MessageAgent, logger *zap.Logger) *Handler {

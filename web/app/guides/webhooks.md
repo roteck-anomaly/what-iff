@@ -84,7 +84,7 @@ You can also send `"client_timezone": "Europe/London"` so the personality sees t
 
 Use `owner_dm` only with a Discord bridge paired by your server operator. The bridge signs each message. A paired thread rejects other webhook sends. Anyone with **Read threads** can still read its messages. A paired Discord bridge can pass facts you explicitly share to another paired conversation. It cannot use that permission to read the original messages. If you enable picture delivery in the bridge, it can also fetch images produced by its own signed exchange. Files opened only for reference stay in WhatIff. An owner can also archive unstarred facts in the paired threads after reviewing the count. Restore them from Archived. Messages and notes remain in the threads.
 
-A paired bridge can list your chat models and show the reasoning and background service options WhatIff supports for each one. Token limits in this list are bridge presets. A provider may enforce a lower limit.
+A paired bridge can list your chat models and show the reasoning and background service options WhatIff supports for each one. It can also check your provider connections for output limits without generating a reply. You can set a custom limit from 16 to 32,768 tokens. A lower reported provider maximum reduces that range. When the maximum is unknown, the provider can still reject a setting. Choose the default to leave the limit up to WhatIff.
 
 A `user` message answers like this:
 

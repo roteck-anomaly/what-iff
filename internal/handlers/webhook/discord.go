@@ -20,35 +20,36 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/internal/relaykit"
 )
 
-// The model catalog has no provider-specific output maximum. This ceiling applies to signed bridge requests.
+// The bridge retains its own ceiling even when a provider reports a larger maximum.
 const discordOutputLimit = 32768
 
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
-	Remember      *bool                        `json:"remember"`
-	Since         *time.Time                   `json:"since"`
-	Revision      string                       `json:"revision"`
-	JobID         uuid.UUID                    `json:"job_id"`
-	ResultID      uuid.UUID                    `json:"result_id"`
-	Task          models.DiscordTask           `json:"task"`
-	Utilities     []models.UtilityModelSetting `json:"utilities"`
-	Action        string                       `json:"action"`
-	Timestamp     int64                        `json:"timestamp"`
-	UserID        uuid.UUID                    `json:"user_id"`
-	PersonalityID uuid.UUID                    `json:"personality_id"`
-	OwnerID       uint64                       `json:"discord_user_id"`
-	BotID         uint64                       `json:"discord_bot_id"`
-	GuildID       uint64                       `json:"guild_id"`
-	ChannelID     uint64                       `json:"discord_channel_id"`
-	AuthorID      uint64                       `json:"author_id"`
-	MessageID     uint64                       `json:"message_id"`
-	Message       string                       `json:"message"`
-	Context       string                       `json:"context"`
-	Images        [][]byte                     `json:"images"`
-	Timezone      string                       `json:"client_timezone"`
-	Edit          *models.DiscordMemoryEdit    `json:"edit"`
-	Offset        int                          `json:"offset"`
+	IncludeOutputLimits bool                         `json:"include_output_limits,omitempty"`
+	Remember            *bool                        `json:"remember"`
+	Since               *time.Time                   `json:"since"`
+	Revision            string                       `json:"revision"`
+	JobID               uuid.UUID                    `json:"job_id"`
+	ResultID            uuid.UUID                    `json:"result_id"`
+	Task                models.DiscordTask           `json:"task"`
+	Utilities           []models.UtilityModelSetting `json:"utilities"`
+	Action              string                       `json:"action"`
+	Timestamp           int64                        `json:"timestamp"`
+	UserID              uuid.UUID                    `json:"user_id"`
+	PersonalityID       uuid.UUID                    `json:"personality_id"`
+	OwnerID             uint64                       `json:"discord_user_id"`
+	BotID               uint64                       `json:"discord_bot_id"`
+	GuildID             uint64                       `json:"guild_id"`
+	ChannelID           uint64                       `json:"discord_channel_id"`
+	AuthorID            uint64                       `json:"author_id"`
+	MessageID           uint64                       `json:"message_id"`
+	Message             string                       `json:"message"`
+	Context             string                       `json:"context"`
+	Images              [][]byte                     `json:"images"`
+	Timezone            string                       `json:"client_timezone"`
+	Edit                *models.DiscordMemoryEdit    `json:"edit"`
+	Offset              int                          `json:"offset"`
 }
 
 // Discord checks both scoped webhook authentication and the operator's independent
@@ -259,18 +260,29 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			deny()
 			return
 		}
-		// Keep the existing power-of-two presets inside the same bounds that apply to a signed turn.
-		// Zero is the caller's separate Default choice and never an explicit output limit.
-		limits := []int{}
-		for limit := 512; limit <= discordOutputLimit; limit *= 2 {
-			if limit >= models.MinTurnMaxOutputTokens {
-				limits = append(limits, limit)
-			}
+		// Pairing and startup also read the catalog. Only an explicit metadata refresh may contact providers.
+		var reported map[uuid.UUID]int
+		if request.IncludeOutputLimits && h.OutputLimits != nil {
+			reported = h.OutputLimits(ctx, userID, available)
 		}
 		choices := make([]map[string]any, 0, len(available))
 		for _, model := range available {
 			if model.Deleted || model.EffectiveKind() != models.ModelKindChat {
 				continue
+			}
+			// Preserve the actual provider maximum separately from the editable range.
+			// A missing maximum is unknown. Zero in a saved task still means use the default.
+			maximum := discordOutputLimit
+			var providerLimit *int
+			if limit := reported[model.ID]; limit > 0 {
+				providerLimit = &limit
+				maximum = min(maximum, limit)
+			}
+			limits := []int{}
+			for limit := 512; limit <= maximum; limit *= 2 {
+				if limit >= models.MinTurnMaxOutputTokens {
+					limits = append(limits, limit)
+				}
 			}
 			// Use the agent's effort mapping, including any administrator override. An always-on model
 			// excludes Off. A toggle model exposes only Off and Medium (On). The Anthropic preset
@@ -291,6 +303,7 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			choices = append(choices, map[string]any{
 				"id": model.ID, "name": model.Name, "provider": model.Provider, "connection": model.ConnectionName, "vision": model.VisionSupport,
 				"reasoning_efforts": efforts, "service_tiers": tiers, "output_token_limits": limits,
+				"provider_output_limit": providerLimit, "min_output_tokens": models.MinTurnMaxOutputTokens, "max_output_tokens": maximum,
 			})
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"models": choices})

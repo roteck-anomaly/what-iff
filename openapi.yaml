@@ -8699,7 +8699,9 @@ paths:
         List and save manage individual facts. Think runs a metered stateless completion.
         Models lists chat models available to this account.
         Each entry includes reasoning_efforts and service_tiers (string arrays, empty when unavailable)
-        and output_token_limits (integer array of bridge presets, independent of provider limits).
+        and output_token_limits (integer array of presets), min_output_tokens and max_output_tokens
+        (inclusive custom range) and provider_output_limit (reported maximum or null if unknown).
+        The bridge ceiling is 32768. A lower reported maximum narrows the editable range.
         Empty effort or tier and zero tokens use defaults.
       tags: [Webhooks]
       security:
@@ -8716,6 +8718,7 @@ paths:
               required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
               properties:
                 action: {type: string, enum: [message, list, save, think, models, media, archive]}
+                include_output_limits: {type: boolean, description: On models requests only. Read explicit output limits from account connections.}
                 remember: {type: boolean, description: Enable ordinary fact recall and saving for this turn.}
                 since: {type: string, format: date-time, description: Inclusive creation time for an archive preview or confirmation.}
                 revision: {type: string, description: Omit to preview. Supply the resulting revision to archive unchanged facts.}

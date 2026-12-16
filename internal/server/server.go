@@ -448,6 +448,11 @@ func (s *Server) setupRoutes() {
 	moodHandler := moodhandler.NewHandler(dataStore, s.logger, agent.FileStore())
 	roleHandler := role.NewHandler(dataStore, s.logger)
 	webhookHandler := webhook.NewHandler(dataStore, agent, s.logger)
+	// Share the connection listing client. The paired route receives only the maxima for the owner's enabled models.
+	connectionLister := providerconnections.NewLister(listingHTTPClient, s.config.LLMBackend == "mock")
+	webhookHandler.OutputLimits = func(ctx context.Context, userID uuid.UUID, available []*models.Model) map[uuid.UUID]int {
+		return connections.OutputLimits(ctx, connectionLister, userID, available)
+	}
 	toolsHandler := toolshandler.NewHandler(s.logger, agent.FirstPartyWebSearch())
 	searchHandler := search.NewHandler(dataStore, s.logger)
 	// Setup API routes
@@ -526,7 +531,6 @@ func (s *Server) setupRoutes() {
 	fileAttachmentHandler.RegisterRoutes(authRouter)
 	imageGalleryHandler.RegisterRoutes(authRouter)
 	moodHandler.RegisterRoutes(authRouter)
-	connectionLister := providerconnections.NewLister(listingHTTPClient, s.config.LLMBackend == "mock")
 	connectionsHandler := providerconnections.NewHandler(
 		connectionStore,
 		connectionLister,
