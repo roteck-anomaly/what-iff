@@ -1026,6 +1026,7 @@ func createMemoryImportTestSchema(t *testing.T, db *sql.DB) {
 		)`,
 		`CREATE TABLE memories (
 			id uuid PRIMARY KEY,
+			audience json,
 			content text NOT NULL,
 			scope text NOT NULL,
 			type text NOT NULL DEFAULT 'Context',

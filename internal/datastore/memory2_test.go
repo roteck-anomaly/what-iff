@@ -463,6 +463,100 @@ func TestCreateMemory_HappyPath(t *testing.T) {
 	require.NotNil(t, emb)
 }
 
+// ----[ Memory visibility ]----\
+
+func TestMemoryAudienceStorage(t *testing.T) {
+	ctx := context.Background()
+	store, cleanup := newMemoryTestDatastore(t)
+	defer cleanup()
+
+	// Give one personality three distinct conversations. The source and selected
+	// destinations have different IDs so an accidental substitution is visible.
+	userID, personalityID := uuid.New(), uuid.New()
+	createTestUser(t, store, userID)
+	createTestPersonality(t, store, personalityID, userID)
+	sourceID, channelID, threadID := uuid.New(), uuid.New(), uuid.New()
+	for _, chatID := range []uuid.UUID{sourceID, channelID, threadID} {
+		createTestChat(t, store, chatID, userID)
+		require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetPersonalityID(personalityID).Exec(ctx))
+	}
+
+	// Reload through the regular owner lookup. A runtime DM binding must disappear
+	// while both explicitly selected conversations survive the database round trip.
+	audience := models.MemoryAudience{
+		UserID: userID, PersonalityID: personalityID, OwnerDMChatID: sourceID,
+		Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{channelID, threadID},
+	}
+	created, err := store.CreateMemory(ctx, userID, models.Memory{
+		Content: "Selected destinations", Scope: string(entmemory.ScopeUser), ChatID: sourceID, Confidence: 0.73, Audience: &audience,
+	}, nil, personalityID)
+	require.NoError(t, err)
+	loaded, err := store.GetMemory(ctx, userID, created.ID)
+	require.NoError(t, err)
+	expected := audience
+	expected.OwnerDMChatID = uuid.Nil
+	require.Equal(t, &expected, loaded.Audience)
+	require.Equal(t, sourceID, loaded.ChatID)
+
+	// Changing visibility replaces all prior grants. Leave the stale selections in
+	// the request to check that only Restricted can store them.
+	for _, visibility := range []models.MemoryVisibility{models.MemoryVisibilityPrivate, models.MemoryVisibilityLocal, models.MemoryVisibilityPublic} {
+		audience.Visibility = visibility
+		require.NoError(t, store.SetMemoryAudience(ctx, userID, created.ID, audience))
+		loaded, err = store.GetMemory(ctx, userID, created.ID)
+		require.NoError(t, err)
+		expected.Visibility = visibility
+		expected.AllowedChatIDs = nil
+		require.Equal(t, &expected, loaded.Audience)
+		require.Equal(t, 0.73, loaded.Confidence)
+		require.Equal(t, string(entmemory.ScopeUser), loaded.Scope)
+	}
+}
+
+func TestMemoryAudienceOwnershipAndValidation(t *testing.T) {
+	ctx := context.Background()
+	store, cleanup := newMemoryTestDatastore(t)
+	defer cleanup()
+
+	// An existing unlabelled fact has no source chat. Only its owner can label it,
+	// and Local cannot be assigned until there is a source for that rule.
+	userID, otherUserID := uuid.New(), uuid.New()
+	createTestUser(t, store, userID)
+	createTestUser(t, store, otherUserID)
+	personalityID, otherPersonalityID := uuid.New(), uuid.New()
+	createTestPersonality(t, store, personalityID, userID)
+	createTestPersonality(t, store, otherPersonalityID, userID)
+	created, err := store.CreateMemoryFromInput(ctx, userID, models.CreateMemoryInput{Content: "Existing fact", Level: models.MemoryLevelGlobal})
+	require.NoError(t, err)
+	require.Nil(t, created.Audience)
+	audience := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityLocal}
+	require.ErrorIs(t, store.SetMemoryAudience(ctx, userID, created.ID, audience), ErrInvalidRequestBody)
+	audience.Visibility = models.MemoryVisibilityPrivate
+	require.ErrorIs(t, store.SetMemoryAudience(ctx, otherUserID, created.ID, audience), ErrMemoryNotFound)
+	require.NoError(t, store.SetMemoryAudience(ctx, userID, created.ID, audience))
+
+	// Isolate each boundary by changing only the owner or only the personality.
+	// A rejected edit must leave the last saved Private rule intact.
+	foreignChatID, otherPersonalityChatID := uuid.New(), uuid.New()
+	createTestChat(t, store, foreignChatID, otherUserID)
+	createTestChat(t, store, otherPersonalityChatID, userID)
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(foreignChatID).SetPersonalityID(personalityID).Exec(ctx))
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(otherPersonalityChatID).SetPersonalityID(otherPersonalityID).Exec(ctx))
+	invalid := audience
+	invalid.Visibility = "unknown"
+	require.ErrorIs(t, store.SetMemoryAudience(ctx, userID, created.ID, invalid), ErrInvalidRequestBody)
+	invalid.Visibility = models.MemoryVisibilityRestricted
+	for _, chatID := range []uuid.UUID{foreignChatID, otherPersonalityChatID, uuid.New()} {
+		invalid.AllowedChatIDs = []uuid.UUID{chatID}
+		require.ErrorIs(t, store.SetMemoryAudience(ctx, userID, created.ID, invalid), ErrInvalidRequestBody)
+	}
+	loaded, err := store.GetMemory(ctx, userID, created.ID)
+	require.NoError(t, err)
+	require.Equal(t, &audience, loaded.Audience)
+}
+
+// ------- /
+
 func TestCreateMemory_ChatNotOwnedByUser(t *testing.T) {
 	ctx := context.Background()
 	ds, cleanup := newMemoryTestDatastore(t)

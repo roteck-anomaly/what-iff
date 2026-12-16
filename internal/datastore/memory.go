@@ -99,6 +99,17 @@ func toMemoryModel(e *ent.Memory) *models.Memory {
 		CreatedAt:  e.CreatedAt,
 		UpdatedAt:  e.UpdatedAt,
 	}
+	// Only an unlabelled row keeps the original scope-only behavior. Preserve even an
+	// unknown visibility so Find Context can refuse it instead of treating it as absent.
+	// The owner comes from the row. A fresh DM verification must supply OwnerDMChatID.
+	if e.Audience != nil {
+		memoryModel.Audience = &models.MemoryAudience{
+			Visibility:     models.MemoryVisibility(e.Audience.Visibility),
+			UserID:         e.OwnerID,
+			PersonalityID:  e.Audience.PersonalityID,
+			AllowedChatIDs: e.Audience.AllowedChatIDs,
+		}
+	}
 	if e.ChainMetadata != nil {
 		memoryModel.ChainMetadata = chainMetadataToModel(e.ChainMetadata)
 	}
@@ -143,6 +154,98 @@ func chainMetadataToModel(meta *entschema.MemoryChainMetadata) *models.MemoryCha
 	}
 	return modelMeta
 }
+
+// ----[ Memory visibility ]----\
+
+// memoryAudienceForStorage checks the same rules on first save and on later edits.
+// Only the durable choices go into the database. The owner and the current owner DM
+// are deliberately absent from the JSON, even when both are known to the caller.
+func (d *Datastore) memoryAudienceForStorage(ctx context.Context, tx *ent.Tx, userID uuid.UUID, audience models.MemoryAudience, hasSourceChat bool, pinnedPersonalityID *uuid.UUID) (*entschema.MemoryAudience, error) {
+	// A rule may narrow a memory's existing scope but cannot override a personality pin.
+	if audience.UserID != userID || userID == uuid.Nil || (pinnedPersonalityID != nil && *pinnedPersonalityID != audience.PersonalityID) {
+		return nil, fmt.Errorf("%w: audience does not match the memory owner or pin", ErrInvalidRequestBody)
+	}
+	owned, err := d.personalityOwnedByUser(ctx, tx, userID, audience.PersonalityID)
+	if err != nil {
+		return nil, err
+	}
+	if !owned {
+		return nil, ErrPersonalityNotFound
+	}
+
+	// Rebuild the entire rule on every save. Leaving Restricted discards the previous
+	// selections even if a caller sends the old list along with the new visibility.
+	stored := &entschema.MemoryAudience{Visibility: string(audience.Visibility), PersonalityID: audience.PersonalityID}
+	switch audience.Visibility {
+	case models.MemoryVisibilityPrivate, models.MemoryVisibilityPublic:
+		// Neither rule needs a list of individual conversations.
+	case models.MemoryVisibilityLocal:
+		if !hasSourceChat {
+			return nil, fmt.Errorf("%w: local visibility requires a source chat", ErrInvalidRequestBody)
+		}
+	case models.MemoryVisibilityRestricted:
+		// An empty list grants no additional chat access. Otherwise every selected ID
+		// must resolve to a distinct chat owned by this account using this personality.
+		if len(audience.AllowedChatIDs) > 0 {
+			count, err := tx.Chat.Query().Where(
+				entchat.IDIn(audience.AllowedChatIDs...),
+				entchat.HasOwnerWith(user.ID(userID)),
+				entchat.HasPersonalityWith(entpersonality.ID(audience.PersonalityID)),
+			).Count(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if count != len(audience.AllowedChatIDs) {
+				return nil, fmt.Errorf("%w: invalid or duplicate audience chats", ErrInvalidRequestBody)
+			}
+			stored.AllowedChatIDs = audience.AllowedChatIDs
+		}
+	default:
+		return nil, fmt.Errorf("%w: unknown memory visibility", ErrInvalidRequestBody)
+	}
+	return stored, nil
+}
+
+// SetMemoryAudience replaces just the visibility settings on an owned memory. A separate
+// write keeps the content, embedding, exact confidence score and retrieval scope intact.
+func (d *Datastore) SetMemoryAudience(ctx context.Context, userID, memoryID uuid.UUID, audience models.MemoryAudience) error {
+	tx, err := d.dbClient.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			d.rollbackTx(tx)
+			panic(recovered)
+		}
+	}()
+
+	// Keep the memory's pin and source stable until the new rule has been saved.
+	existing, err := tx.Memory.Query().
+		Where(memory.ID(memoryID), memory.OwnerID(userID)).
+		WithChat(func(chatQuery *ent.ChatQuery) { chatQuery.Select(entchat.FieldID) }).
+		Modify(lockRowForUpdate).
+		Only(ctx)
+	if err != nil {
+		d.rollbackTx(tx)
+		if ent.IsNotFound(err) {
+			return ErrMemoryNotFound
+		}
+		return err
+	}
+	stored, err := d.memoryAudienceForStorage(ctx, tx, userID, audience, existing.Edges.Chat != nil, existing.PinnedPersonalityID)
+	if err != nil {
+		d.rollbackTx(tx)
+		return err
+	}
+	if err := tx.Memory.UpdateOne(existing).SetAudience(stored).Exec(ctx); err != nil {
+		d.rollbackTx(tx)
+		return err
+	}
+	return tx.Commit()
+}
+
+// ------- /
 
 func (d *Datastore) CreateMemory(ctx context.Context, userID uuid.UUID, mem models.Memory, embedding []float32, activePersonalityID uuid.UUID) (*ent.Memory, error) {
 	// Start transaction
@@ -221,6 +324,20 @@ func (d *Datastore) CreateMemory(ctx context.Context, userID uuid.UUID, mem mode
 	// Set pinned personality ID if determined
 	if pinnedPersonalityID != nil {
 		memCreate.SetPinnedPersonalityID(*pinnedPersonalityID)
+	}
+	// Save the rule with the fact so a labelled memory never has an unlabelled first
+	// version. Existing callers that supply no audience leave the column NULL.
+	if mem.Audience != nil {
+		if activePersonalityID != uuid.Nil && mem.Audience.PersonalityID != activePersonalityID {
+			d.rollbackTx(tx)
+			return nil, fmt.Errorf("%w: audience does not match the active personality", ErrInvalidRequestBody)
+		}
+		stored, err := d.memoryAudienceForStorage(ctx, tx, userID, *mem.Audience, mem.ChatID != uuid.Nil, pinnedPersonalityID)
+		if err != nil {
+			d.rollbackTx(tx)
+			return nil, err
+		}
+		memCreate.SetAudience(stored)
 	}
 	if mem.ChainMetadata != nil {
 		first := make([]time.Time, 0, len(mem.ChainMetadata.VerifiedTimestampsFirst))

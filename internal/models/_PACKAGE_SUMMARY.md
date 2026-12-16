@@ -77,7 +77,8 @@
 - **Memory audience:** `Memory.Audience` holds an optional internal `MemoryAudience` for a single account and personality.
   `MemoryVisibility` distinguishes private, restricted, local and public recall by WhatIff chat ID.
   The owner DM ID must come from a verified binding, and a restricted grant names an exact destination.
-  This metadata stays out of API JSON and has no database mapping yet.
+  The datastore restores the saved rule and the memory owner's ID while leaving the verified DM ID unset.
+  The audience stays out of API JSON.
 - **Agent memory archive (ADR 0x036):** `MemoryMergeTypeArchive` is the merge-event type for an `archive_memory` archive, and `MemoryArchival` (personality, conversation, reason; `MaxMemoryArchiveReasonRunes`) is carried on the event as `Archival`.
   `Memory.ArchivedAt` / `ArchivedByPersonalityID` / `ArchivedByChatID` are set while an agent's archive stands (the memory is then inactive).
 - **Memory provenance:** `provenance.go` defines `MemoryProvenance` (`user`, the default, or `external`: learned from people outside the account in a Discord relay thread, unverified) and `MemoryOrigin` (provenance plus the Discord speaker).

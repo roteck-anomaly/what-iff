@@ -16,6 +16,15 @@ type Memory struct {
 	ent.Schema
 }
 
+// MemoryAudience keeps the visibility rule and its exact WhatIff destinations together.
+// The memory's owner edge supplies the account. A verified owner DM binding belongs to
+// the current Discord connection and must never be restored from a saved fact.
+type MemoryAudience struct {
+	Visibility     string      `json:"visibility"`
+	PersonalityID  uuid.UUID   `json:"personality_id"`
+	AllowedChatIDs []uuid.UUID `json:"allowed_chat_ids,omitempty"`
+}
+
 type MemoryChainMetadata struct {
 	DuplicateCount          int         `json:"duplicate_count"`
 	VerifiedTimestampsFirst []time.Time `json:"verified_timestamps_first,omitempty"`
@@ -33,6 +42,10 @@ func (Memory) Fields() []ent.Field {
 		// columns). StorageKey keeps the column ent created for the edge.
 		field.UUID("owner_id", uuid.UUID{}).
 			StorageKey("user_memories"),
+		field.JSON("audience", &MemoryAudience{}).
+			Optional().
+			Sensitive().
+			Comment("Optional visibility rule for one personality. NULL preserves the existing scope rules for unlabelled memories."),
 		field.Text("content").
 			NotEmpty().
 			Comment("The actual memory content"),
