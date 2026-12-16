@@ -76,6 +76,11 @@ func formatPersistedToolResult(tc *models.ToolCall, age int) (string, bool) {
 	if !policy.persist {
 		return "", false
 	}
+	// A historical Find Context dump must not bypass the current audience check
+	// on the individual memory snippets saved with the same turn.
+	if strings.TrimSpace(tc.ToolName) == tools.RecallToolSpec.Name && !tools.RecallResultCanReplay(output) {
+		return "", false
+	}
 	if policy.ttlTurns > 0 && age > policy.ttlTurns {
 		return "", false
 	}

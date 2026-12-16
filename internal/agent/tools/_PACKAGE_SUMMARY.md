@@ -93,7 +93,8 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
   `ParseUpdatePlanArgs` validates the whole-list replacement (at most `MaxPlanItems`, known statuses, trimmed content).
 - **Find context:** `RecallTool` implements the agent-facing `find_context` surface, consolidating memory and attachment retrieval.
   `memoryReadableBy` applies an optional `Memory.Audience` to memory and summary lookups, search results, investigation material and related facts.
-  `ReadableMemories` applies that same check to automatic retrieval and keeps permitted results in search order.
+  `ReadableMemories` applies that same check to automatic retrieval and replay, preserving search order.
+  `RecallResultCanReplay` excludes mixed memory results, summaries and distilled answers from historical tool output, where the individual permissions cannot be checked.
   The audience can only narrow access after the existing ownership, retrieval and sandbox checks.
   The origin lookup for a shared fact outside its source chat returns the fact without the surrounding messages.
   Unlabelled records retain the existing scope rules.

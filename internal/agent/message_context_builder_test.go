@@ -201,7 +201,7 @@ func TestMessageContextBuilder_Build_InjectsPersistedToolResults(t *testing.T) {
 			Origin:  models.MessageOriginAssistant,
 			Message: "here they are",
 			ToolCalls: []*models.ToolCall{
-				{ToolName: tools.RecallToolSpec.Name, ToolOutput: "chunk: the breathprint doc"},
+				{ToolName: tools.RecallToolSpec.Name, ToolOutput: `{"mode":"fetch","chunks":[{"source_type":"file","text":"chunk: the breathprint doc"}]}`},
 			},
 		},
 	}

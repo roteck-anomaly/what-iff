@@ -207,12 +207,18 @@ func findContextLoadedContext(tc *models.ToolCall) []models.CompactionLoadedCont
 	return out
 }
 
-// toolCallsOf lists the tool calls saved on messages, in order.
+// toolCallsOf lists earlier tool reads for the context audit. Skip the same mixed
+// Find Context results excluded from replay so a hidden summary stays out of the log.
 func toolCallsOf(msgs []*models.ChatMessage) []*models.ToolCall {
 	var out []*models.ToolCall
 	for _, m := range msgs {
 		if m != nil {
-			out = append(out, m.ToolCalls...)
+			for _, call := range m.ToolCalls {
+				if call != nil && call.ToolName == tools.RecallToolSpec.Name && !tools.RecallResultCanReplay(call.ToolOutput) {
+					continue
+				}
+				out = append(out, call)
+			}
 		}
 	}
 	return out

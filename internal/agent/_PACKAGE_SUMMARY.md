@@ -344,7 +344,7 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   `loadTurnRecall` replaces `loadTurnMemoriesFor` as the turn's recall step: recall off behaves as before; standard adds cheap entity hints (exact name match via `models.FindEntityMentions`, no model call); extended runs `loadExtendedRecall`.
   Both depths use `prefetchedMemoryContext` to check fresh memories with `tools.ReadableMemories` before building the turn's live rows and formatted text.
   `startSummaryRetrieval` applies the same check before creating snippets and links for other conversations.
-  Replay of snippets already stored on earlier messages has its own filters and does not yet recheck audience changes.
+  Summary snippets carry the exact memory row ID for later permission checks alongside the chat handle used by Find Context.
   `loadExtendedRecall` asks one utility call for a `RetrievalPlan` (query, names, should_enrich) in place of the memory query, then fans out under `Retrieval.Deadline`: entities (text + plan names), persona-scoped summaries of other chats, and the agent's file pointers; a source that misses the deadline is dropped and logged (`pendingRetrieval`).
   `fitRetrievalBudget` fills `Retrieval.Tokens` in priority order (entities, summaries, file pointers), deduped by `Ref`, and each item names the call that reads it in full (`entity_get`, `find_context fetch summary:<id>`, `agent_file_read`).
   The budget is for new material: items earlier turns retrieved replay from their messages (`mergeAdditionalContextItems`), so refs already on the chat's messages since the last checkpoint, within the history page (`startWindowRefs` → `ListChatRetrievedRefs`, under the same deadline), are skipped before the fill.
@@ -472,13 +472,15 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   metering implementation may be linked to enforce usage limits and record
   usage, while builds without one fall back to `metering.NoopMeter` (allow
   all, record nothing). See `internal/metering`.
-- **Replayed memory lines (`memory_replay_filter.go`, ADR 0x036):** memory lines persisted on earlier turns are re-checked before an ordinary chat replays them, and one whose memory is no longer active (archived by an agent, the user or a merge) is dropped (`ActiveMemoryIDs`, one query, only when persisted memory ids exist).
-  Lines without an id are kept, and a failed lookup keeps the replay as it was.
-  A sandboxed chat uses its own, stricter re-check (`persistedMemoryFilter`).
+- **Replayed memories and summaries** (`memory_replay_filter.go`, ADR 0x036) from carry-over, history and retries pass through `persistedMemoryFilter` before deduplication.
+  `ActiveMemoriesForReplay` loads current permissions for the distinct IDs and `tools.ReadableMemories` applies the same visibility checks as fresh retrieval.
+  Replay also respects current thread scope and personality pins, and requires a summary's chat handle to match its source row.
+  Missing IDs, deleted or archived records and failed lookups grant no replay access.
+  Earlier raw Find Context results with memory material and `update_memory` confirmations cannot reintroduce the text through tool replay.
 - **Sandboxed chats:** `sandbox_context.go` assembles context for a chat whose `Chat.ContextScope` is `sandbox` (`Chat.IsSandboxed()`); the tool-side rules are in `internal/agent/tools/sandbox.go`.
   A sandboxed chat is one that strangers can talk in (for example a Discord thread): it cannot read anything outside itself and has a locked-down tool set.
   `getMemories` retrieves only the chat's own Chat-scoped memories (scoped in SQL) and adds no owner-name line.
-  `messageContextBuilder.build` re-checks the memory items persisted on earlier messages against the chat's own memories in one `MemoryIDsCreatedInChat` query (an id the chat did not create, an id-less memory line and a failed lookup are all dropped), so a memory moved or re-scoped in the memory manager since is not replayed.
+  A sandbox also restricts the database lookup to its own memories and never replays retrieved snippets from other sources.
   A persisted `USER_NAME` item is dropped too, so the name is never replayed.
   A sandboxed chat replays persisted tool results like any chat, so a thread keeps its recent tool output across turns.
   The personality's scratchpad is never injected: `Chat.Scratchpad` is the chat's own sandbox scratchpad (`datastore.GetChat`), which the builder injects; the sub-agent gets only that one, the agent-job personality override loads the sandbox scratchpad for its personality, `update_scratchpad` appends to it (`AppendSandboxScratchpad`, within the same bounds as the personality's) and the checkpoint rewrites it keeping notes appended meanwhile (`RewriteChatScratchpad`).

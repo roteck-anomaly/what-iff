@@ -575,7 +575,9 @@ func summaryContextItem(m *models.Memory, runes int, now time.Time) models.Addit
 	}
 	target := "summary:" + m.ChatID.String()
 	content := fmt.Sprintf("- earlier conversation %q (%s): %s [read: find_context fetch %s]", name, relativeAge(m.UpdatedAt, now), snippet(m.Content, runes), target)
-	return models.AdditionalContextItem{Type: models.AdditionalContextTypeSummary, Content: content, Ref: target}
+	// The handle opens the source conversation. Keep the exact summary row ID as
+	// well so replay can recheck its visibility after a later permission change.
+	return models.AdditionalContextItem{Type: models.AdditionalContextTypeSummary, Content: content, Ref: target, MemoryID: &m.ID}
 }
 
 func filePointerContextItem(f *models.FileAttachment, now time.Time) models.AdditionalContextItem {

@@ -26,14 +26,14 @@ func memoryItem(id *uuid.UUID, content string) models.AdditionalContextItem {
 	return models.AdditionalContextItem{Type: models.AdditionalContextTypeMemory, Content: content, MemoryID: id, Scope: "User"}
 }
 
-func testBuilderWithLookup(t *testing.T, history []*models.ChatMessage, lookup memoryIDLookup) *messageContextBuilder {
+func testBuilderWithLookup(t *testing.T, history []*models.ChatMessage, lookup replayMemoryLookup) *messageContextBuilder {
 	t.Helper()
 	b, err := newMessageContextBuilder(nil, &telemetry.Telemetry{Logger: zap.NewNop()}, nil,
 		func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, int, *time.Time, string) []*models.ChatMessage {
 			return history
 		}, nil)
 	require.NoError(t, err)
-	b.memoryIDLookup = lookup
+	b.replayMemoryLookup = lookup
 	return b
 }
 
@@ -65,9 +65,14 @@ func TestBuild_SandboxedChatRefiltersReplayedMemoriesToItsOwn(t *testing.T) {
 	chat := &models.Chat{ID: uuid.New(), SystemPrompt: "p", ContextScope: models.ContextScopeSandbox}
 	var asked []uuid.UUID
 	var askedChat uuid.UUID
-	b := testBuilderWithLookup(t, history, func(_ context.Context, _, chatID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]struct{}, error) {
+	b := testBuilderWithLookup(t, history, func(_ context.Context, _, chatID uuid.UUID, ids []uuid.UUID) ([]*models.Memory, error) {
 		asked, askedChat = ids, chatID
-		return map[uuid.UUID]struct{}{ownID: {}}, nil // the datastore would drop the one created elsewhere
+		// Ordinary chats can read both active rows. A sandbox requests only its own.
+		own := &models.Memory{ID: ownID, ChatID: chat.ID, Scope: "Chat"}
+		if chatID == uuid.Nil {
+			return []*models.Memory{own, {ID: outsideID, Scope: "User"}}, nil
+		}
+		return []*models.Memory{own}, nil
 	})
 
 	mc, err := b.build(context.Background(), messageContextBuildRequest{UserID: uuid.New(), Chat: chat, UserPrompt: "now"})
@@ -87,16 +92,17 @@ func TestBuild_SandboxedChatRefiltersReplayedMemoriesToItsOwn(t *testing.T) {
 		require.NotEqual(t, outsideID.String(), ref.MemoryID)
 	}
 
-	// Control: same history for an ordinary chat, no lookup, everything replays, name included.
+	// Control: ordinary chats recheck both rows and keep the name, but still require source IDs.
 	asked = nil
 	open := &models.Chat{ID: chat.ID, SystemPrompt: "p"}
 	mc, err = b.build(context.Background(), messageContextBuildRequest{UserID: uuid.New(), Chat: open, UserPrompt: "now"})
 	require.NoError(t, err)
 	mem = segmentText(mc, provider.SegmentKindMemoryContext)
 	require.Contains(t, mem, "private diagnosis")
-	require.Contains(t, mem, "never matched")
+	require.NotContains(t, mem, "never matched")
 	require.Contains(t, mem, "Ada")
-	require.Nil(t, asked, "an ordinary chat never pays for the lookup")
+	require.ElementsMatch(t, []uuid.UUID{ownID, outsideID}, asked)
+	require.Equal(t, uuid.Nil, askedChat)
 }
 
 // A sandboxed chat never gets the owner's name line: not on its first turn, and not replayed from
@@ -115,7 +121,7 @@ func TestBuild_SandboxedChatFailsClosedWhenTheLookupFails(t *testing.T) {
 	id := uuid.New()
 	history := []*models.ChatMessage{{ID: uuid.New(), Origin: models.MessageOriginUser, Message: "q",
 		AdditionalContext: []models.AdditionalContextItem{memoryItem(&id, "Some memory")}}}
-	b := testBuilderWithLookup(t, history, func(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) (map[uuid.UUID]struct{}, error) {
+	b := testBuilderWithLookup(t, history, func(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) ([]*models.Memory, error) {
 		return nil, errors.New("db down")
 	})
 	chat := &models.Chat{ID: uuid.New(), ContextScope: models.ContextScopeSandbox}
@@ -128,8 +134,8 @@ func TestBuild_SandboxedChatCurrentTurnMemoriesAreNotRefiltered(t *testing.T) {
 	t.Parallel()
 	// This turn's prefetch was filtered in SQL when it was retrieved; the replay filter must not
 	// drop it just because the line carries no persisted id.
-	b := testBuilderWithLookup(t, nil, func(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) (map[uuid.UUID]struct{}, error) {
-		return map[uuid.UUID]struct{}{}, nil
+	b := testBuilderWithLookup(t, nil, func(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) ([]*models.Memory, error) {
+		return nil, nil
 	})
 	chat := &models.Chat{ID: uuid.New(), ContextScope: models.ContextScopeSandbox}
 	mc, err := b.build(context.Background(), messageContextBuildRequest{UserID: uuid.New(), Chat: chat, UserPrompt: "now", Memories: []string{"fresh prefetched memory"}})
@@ -147,7 +153,7 @@ func TestBuild_SandboxedChatGetsItsOwnScratchpadAndReplaysToolResults(t *testing
 		{
 			ID: uuid.New(), Origin: models.MessageOriginAssistant, Message: "done",
 			ToolCalls: []*models.ToolCall{
-				{ToolName: agenttools.RecallToolSpec.Name, ToolOutput: "find_context result: a fact learned in this thread"},
+				{ToolName: agenttools.RecallToolSpec.Name, ToolOutput: `{"mode":"search","memories":["a fact learned in this thread"]}`},
 				{ToolName: agenttools.GenerateImageToolSpec.Name, ToolOutput: "image generated: a fox"},
 			},
 		},
@@ -165,13 +171,13 @@ func TestBuild_SandboxedChatGetsItsOwnScratchpadAndReplaysToolResults(t *testing
 
 	text := render(&models.Chat{ID: uuid.New(), SystemPrompt: "p", Scratchpad: "SANDBOX SCRATCHPAD", ContextScope: models.ContextScopeSandbox})
 	require.Contains(t, text, "SANDBOX SCRATCHPAD")
-	require.Contains(t, text, "a fact learned in this thread")
+	require.NotContains(t, text, "a fact learned in this thread", "raw tool output cannot bypass the memory check")
 	require.Contains(t, text, "a fox")
 
 	// Control: an ordinary chat gets the scratchpad too.
 	text = render(&models.Chat{ID: uuid.New(), SystemPrompt: "p", Scratchpad: "PERSONALITY SCRATCHPAD"})
 	require.Contains(t, text, "PERSONALITY SCRATCHPAD")
-	require.Contains(t, text, "a fact learned in this thread")
+	require.NotContains(t, text, "a fact learned in this thread", "raw tool output cannot bypass the memory check")
 }
 
 func TestCheckpointSteps(t *testing.T) {

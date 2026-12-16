@@ -40,12 +40,9 @@ type messageContextBuilder struct {
 	// filters' MinDate and MaxDate applied); tests only.
 	recentMessagesOverride func(ctx context.Context, userID, chatID uuid.UUID, pageSize int, filters models.ChatMessageFilters) []*models.ChatMessage
 	expressionThumbCache   *expressionPortraitThumbCache
-	// memoryIDLookup re-checks persisted memory ids against the chat a sandboxed turn replays them
-	// into; nil uses ds.
-	memoryIDLookup memoryIDLookup
-	// activeMemoryLookup re-checks persisted memory ids an ordinary chat replays against the
-	// memories still active; nil uses ds.
-	activeMemoryLookup activeMemoryLookup
+	// replayMemoryLookup supplies current memory permissions for saved snippets.
+	// Tests can supply a lookup in place of the datastore.
+	replayMemoryLookup replayMemoryLookup
 	// expressionStateLookup reads where generate_expressions' candidates stand for the replay of its
 	// results; nil uses ds.
 	expressionStateLookup expressionStateLookup
@@ -578,9 +575,9 @@ func appendItemsFromMessage(msg *models.ChatMessage, out *[]models.AdditionalCon
 
 // mergeAdditionalContextItems collects typed snippets from checkpoint carry-over, main history,
 // the current message row, and this turn's prefetched memories, deduped by type+content.
-// keepPersisted, when non-nil, filters the PERSISTED items (carry-over, history, current row): a
-// sandboxed chat re-checks them against its own memories. This turn's memories were gated in SQL
-// when retrieved and are not filtered again.
+// keepPersisted, when non-nil, filters the PERSISTED items (carry-over, history, current row).
+// Current memory permissions apply to every replay. Fresh results have already passed
+// the same visibility check during retrieval.
 func mergeAdditionalContextItems(
 	carryOver [][2]*models.ChatMessage,
 	history []*models.ChatMessage,

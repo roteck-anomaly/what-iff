@@ -172,8 +172,32 @@ func TestArchiveMemory_UndoAfterUserDeleteIsNotFound(t *testing.T) {
 	require.True(t, errors.Is(err, ErrMemoryNotFound), "got %v", err)
 }
 
-// The replay re-checks (ActiveMemoryIDs for an ordinary chat, MemoryIDsCreatedInChat for a
-// sandbox) leave out an archived memory, so it is not shown again from an earlier turn.
+// Replay must read the current rule from the database even when the original
+// message was written before the owner assigned any visibility.
+func TestActiveMemoriesForReplayLoadsCurrentAudience(t *testing.T) {
+	store, cleanup := newMemoryTestDatastore(t)
+	defer cleanup()
+	userID, chatID, personalityID := uuid.New(), uuid.New(), uuid.New()
+	createTestUser(t, store, userID)
+	createTestChat(t, store, chatID, userID)
+	createTestPersonality(t, store, personalityID, userID)
+	created, err := store.CreateMemoryFromInput(t.Context(), userID, models.CreateMemoryInput{
+		Content: "Original fact", ChatID: &chatID, Level: models.MemoryLevelPersonality, PinnedPersonalityID: &personalityID,
+	})
+	require.NoError(t, err)
+	audience := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPrivate}
+	require.NoError(t, store.SetMemoryAudience(t.Context(), userID, created.ID, audience))
+
+	rows, err := store.ActiveMemoriesForReplay(t.Context(), userID, uuid.Nil, []uuid.UUID{created.ID})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, &audience, rows[0].Audience)
+	require.Equal(t, chatID, rows[0].ChatID)
+	require.Equal(t, &personalityID, rows[0].PinnedPersonalityID)
+	require.Empty(t, rows[0].Content, "the permission lookup does not need a second copy of the text")
+}
+
+// Ordinary and sandbox replay both omit archived memories from earlier turns.
 func TestArchiveMemory_ReplayLookupsSkipArchivedMemories(t *testing.T) {
 	ds, userID, chatID := newFoldTestDatastore(t)
 	ctx := context.Background()
@@ -186,17 +210,19 @@ func TestArchiveMemory_ReplayLookupsSkipArchivedMemories(t *testing.T) {
 	_, err := ds.ArchiveMemory(ctx, userID, gone, models.MemoryArchival{ChatID: &chatID})
 	require.NoError(t, err)
 
-	active, err := ds.ActiveMemoryIDs(ctx, userID, []uuid.UUID{kept, gone, uuid.New()})
+	active, err := ds.ActiveMemoriesForReplay(ctx, userID, uuid.Nil, []uuid.UUID{kept, gone, uuid.New()})
 	require.NoError(t, err)
-	require.Equal(t, map[uuid.UUID]struct{}{kept: {}}, active)
+	require.Len(t, active, 1)
+	require.Equal(t, kept, active[0].ID)
 
-	other, err := ds.ActiveMemoryIDs(ctx, uuid.New(), []uuid.UUID{kept})
+	other, err := ds.ActiveMemoriesForReplay(ctx, uuid.New(), uuid.Nil, []uuid.UUID{kept})
 	require.NoError(t, err)
 	require.Empty(t, other, "another user's memory is not theirs to replay")
 
-	inChat, err := ds.MemoryIDsCreatedInChat(ctx, userID, chatID, []uuid.UUID{kept, gone})
+	inChat, err := ds.ActiveMemoriesForReplay(ctx, userID, chatID, []uuid.UUID{kept, gone})
 	require.NoError(t, err)
-	require.Equal(t, map[uuid.UUID]struct{}{kept: {}}, inChat)
+	require.Len(t, inChat, 1)
+	require.Equal(t, kept, inChat[0].ID)
 }
 
 // A fold undo that brings back a member an agent archived after the fold leaves an ordinary active

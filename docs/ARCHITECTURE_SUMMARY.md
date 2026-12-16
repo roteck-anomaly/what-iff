@@ -104,7 +104,11 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   An unlabelled row keeps its existing scope rules.
   The datastore derives ownership from the memory row and leaves the owner DM ID unset until a verified binding is available.
   These settings are internal only.
-  Replay of previously saved context, the current chat's own checkpoint, merges, exports and imports do not yet enforce or preserve the full policy, so it is not ready for live privacy controls.
+  Saved memory and summary snippets from earlier messages are checked again against their active source rows before each reply.
+  A missing source ID or failed permission lookup leaves the snippet out.
+  Old Find Context results containing memory material and memory edit confirmations are omitted from tool replay.
+  This does not redact messages already sent or rewrite history.
+  The current chat's own checkpoint, merges, exports and imports do not yet enforce or preserve the full policy, so it is not ready for live privacy controls.
 - **Sandboxed threads:** `Chat.context_scope` (`account`, the default, or `sandbox`; `models.ContextScope`, a string so later scopes can be added without a schema or API change) makes a thread a sandbox that cannot read anything outside itself and has a locked-down tool set.
   A thread is sandboxed when it is created (`POST /chat` with `context_scope: sandbox`, or a plugin creating one); it can leave the sandbox later but never enter one, since a thread that has read the account would carry what it read into the sandbox.
   A new sandbox starts with no MCP connectors and with every tool that is not `SandboxAllowed` (web search, page fetching, image generation, sub-agents, jobs, gallery sorting, plus any a build registers with `models.RegisterSandboxDefaultDisabledTool`) in its `disabled_tools`; the owner can tick the `SandboxDefaultOff` ones back on, while the `SandboxNever` ones (jobs, gallery sorting) are refused whatever the list says, and a catalog tool that declares no `SandboxPolicy` is never offered in a sandbox.

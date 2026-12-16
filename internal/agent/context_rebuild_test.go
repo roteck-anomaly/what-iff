@@ -173,7 +173,7 @@ func TestBuildInputMessages_AsyncJobShape_NoPersistedUserHistory(t *testing.T) {
 	require.Contains(t, joined, "job-prompt-now")
 }
 
-func TestBuildInputMessages_PersistedAdditionalContextFromHistory(t *testing.T) {
+func TestBuildInputMessages_SkipsUnverifiableMemoryFromHistory(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -204,6 +204,6 @@ func TestBuildInputMessages_PersistedAdditionalContextFromHistory(t *testing.T) 
 		all = append(all, itemMessageText(m))
 	}
 	joined := strings.Join(all, "\n")
-	require.Contains(t, joined, "persisted-from-prior-turn")
+	require.NotContains(t, joined, "persisted-from-prior-turn", "an id-less copy has no current permissions to check")
 	require.Contains(t, joined, "m1")
 }

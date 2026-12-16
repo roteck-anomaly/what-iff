@@ -146,7 +146,7 @@ func TestPersistMemoryLinkGroup_ChatMemoriesOnly_RefusesForeignMembers(t *testin
 	}
 }
 
-func TestMemoryIDsCreatedInChat_ReturnsOnlyThisChatsMemories(t *testing.T) {
+func TestActiveMemoriesForReplay_ReturnsOnlyThisChatsMemories(t *testing.T) {
 	ds, userID, chatID, otherChatID := newChatOnlyFixture(t)
 	ctx := context.Background()
 	mine, theirs, owners := uuid.New(), uuid.New(), uuid.New()
@@ -154,15 +154,17 @@ func TestMemoryIDsCreatedInChat_ReturnsOnlyThisChatsMemories(t *testing.T) {
 	require.NoError(t, insertMemoryMergeTestMemory(t, ds, theirs, userID, otherChatID, entmemory.ScopeChat, "Another chat's note", nil))
 	require.NoError(t, insertMemoryMergeTestMemory(t, ds, owners, userID, uuid.Nil, entmemory.ScopeUser, "The owner's PIN", nil))
 
-	got, err := ds.MemoryIDsCreatedInChat(ctx, userID, chatID, []uuid.UUID{mine, theirs, owners, uuid.New()})
+	got, err := ds.ActiveMemoriesForReplay(ctx, userID, chatID, []uuid.UUID{mine, theirs, owners, uuid.New()})
 	require.NoError(t, err)
-	require.Equal(t, map[uuid.UUID]struct{}{mine: {}}, got, "another chat's, the owner's and unknown ids are not this chat's")
+	require.Len(t, got, 1, "only this chat’s active memory can replay")
+	require.Equal(t, mine, got[0].ID)
+	require.Equal(t, chatID, got[0].ChatID)
 
-	got, err = ds.MemoryIDsCreatedInChat(ctx, uuid.New(), chatID, []uuid.UUID{mine})
+	got, err = ds.ActiveMemoriesForReplay(ctx, uuid.New(), chatID, []uuid.UUID{mine})
 	require.NoError(t, err)
 	require.Empty(t, got, "another user's lookup finds nothing")
 
-	got, err = ds.MemoryIDsCreatedInChat(ctx, userID, chatID, nil)
+	got, err = ds.ActiveMemoriesForReplay(ctx, userID, chatID, nil)
 	require.NoError(t, err)
 	require.Empty(t, got)
 }

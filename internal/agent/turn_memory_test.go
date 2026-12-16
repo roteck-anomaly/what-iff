@@ -100,15 +100,18 @@ func TestRecallOff_KeepsUserNameLineWithoutAModelCall(t *testing.T) {
 // user-name line and other replayed context stay.
 func TestBuild_RecallOffDropsReplayedMemories(t *testing.T) {
 	t.Parallel()
+	memoryID := uuid.New()
 	history := []*models.ChatMessage{
 		{ID: uuid.New(), Origin: models.MessageOriginUser, Message: "earlier", AdditionalContext: []models.AdditionalContextItem{
 			{Type: models.AdditionalContextTypeUserName, Content: userNameContextLine("ada")},
-			memoryItem(nil, "OLD-MEMORY"),
+			memoryItem(&memoryID, "OLD-MEMORY"),
 			{Type: "LORE", Content: "OTHER-CONTEXT"},
 		}},
 		{ID: uuid.New(), Origin: models.MessageOriginAssistant, Message: "reply"},
 	}
-	b := testBuilderWithLookup(t, history, nil)
+	b := testBuilderWithLookup(t, history, func(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) ([]*models.Memory, error) {
+		return []*models.Memory{{ID: memoryID, Scope: "User"}}, nil
+	})
 	chat := &models.Chat{ID: uuid.New()}
 
 	ordinary, err := b.build(context.Background(), messageContextBuildRequest{UserID: uuid.New(), Chat: chat, UserPrompt: "now"})

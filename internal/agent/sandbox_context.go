@@ -1,11 +1,8 @@
 package agent
 
 import (
-	"context"
-
 	"github.com/google/uuid"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
-	"go.uber.org/zap"
 )
 
 // Context assembly for sandboxed chats (models.Chat.Sandboxed).
@@ -21,59 +18,6 @@ import (
 // so it is never given the name, neither fresh nor replayed from an earlier turn.
 func userNameLineAllowed(sandboxed bool) bool {
 	return !sandboxed
-}
-
-// memoryIDLookup reports which of ids were created in chatID (and so are still readable there). It
-// is the datastore's MemoryIDsCreatedInChat; tests substitute a fake.
-type memoryIDLookup func(ctx context.Context, userID, chatID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]struct{}, error)
-
-// persistedMemoryFilter returns a predicate that keeps a persisted additional-context item only if
-// it is still readable in chat. A chat that is not sandboxed gets activeMemoryFilter instead.
-// Memory items are matched by id; one without an id cannot be classified and is dropped (fail
-// closed), including a legacy MEMORY item that merely looks like the user-name line: only an item
-// explicitly typed USER_NAME (profile data, see models.AdditionalContextTypeUserName) is kept
-// without an id, and only when the chat may have the name line at all (not in a sandbox, see
-// userNameLineAllowed). The sets are loaded in one query. A failed lookup drops every id-bearing
-// memory item.
-func (b *messageContextBuilder) persistedMemoryFilter(ctx context.Context, userID uuid.UUID, chat *models.Chat, persisted ...[]models.AdditionalContextItem) func(models.AdditionalContextItem) bool {
-	ids := persistedMemoryIDs(persisted...)
-	if !chat.IsSandboxed() {
-		return b.activeMemoryFilter(ctx, userID, chat, ids)
-	}
-	allowed := map[uuid.UUID]struct{}{}
-	if len(ids) > 0 {
-		lookup := b.memoryIDLookup
-		if lookup == nil && b.ds != nil {
-			lookup = b.ds.MemoryIDsCreatedInChat
-		}
-		if lookup != nil {
-			found, err := lookup(ctx, userID, chat.ID, ids)
-			if err != nil {
-				b.telemetry.Logger.Warn("sandboxed chat: failed to re-check persisted memory context; dropping it",
-					zap.String("chat_id", chat.ID.String()), zap.Error(err))
-			} else {
-				allowed = found
-			}
-		}
-	}
-	return func(it models.AdditionalContextItem) bool {
-		if it.Type == models.AdditionalContextTypeUserName {
-			return userNameLineAllowed(chat.IsSandboxed())
-		}
-		// A sandbox retrieves none (turnRetrievalBudget); one persisted before the chat was
-		// sandboxed is never replayed into it.
-		if models.IsRetrievedContextType(it.Type) {
-			return false
-		}
-		if it.Type != models.AdditionalContextTypeMemory {
-			return true
-		}
-		if it.MemoryID == nil {
-			return false
-		}
-		_, ok := allowed[*it.MemoryID]
-		return ok
-	}
 }
 
 // persistedAdditionalContext gathers the persisted memory items of the turns about to be replayed.

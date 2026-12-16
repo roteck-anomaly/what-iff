@@ -63,6 +63,7 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
     `ListAgentEntities` with `Archived` lists them for the Memories panel, `RestoreAgentEntity` brings one back (`ErrAgentEntityExists` when a live page has taken the name), and the UI's `DeleteAgentEntity` removes a row for good.
     `GetVisibleAgentEntitiesByKeys` (`context_retrieval.go`, ADR 0x056) loads the visible pages (with bodies) for a list of keys, the pinned one winning, in the order asked (at most 50 keys); it is the read pre-turn retrieval uses and any name-matching caller can reuse.
     `ListChatRetrievedRefs` lists the distinct refs of context items on a chat's newest N live (non-superseded) messages since a time (the checkpoint), so retrieval skips what the window already replays.
+    Summary refs without a source memory ID are excluded so a fresh lookup can replace an unverifiable snippet.
     `GetRelatedPersonalitySummaries` finds the closest checkpoint summaries of the same personality's other chats (active, user provenance, account-scoped chats, the current chat excluded) under a distance floor; `ListPersonalityAgentFiles` lists the agent's own files for that personality, newest change first.
     **Gallery folders** are a normalized path string on `file_attachments.folder` (a label; the `s3_key` never changes), indexed with the owner.
     `FileAttachmentFilters.Folder` matches one folder exactly and `FolderPrefix` matches a folder and everything beneath it (the trailing `/` keeps `charts` from matching `charts-old`).
@@ -268,7 +269,7 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
   It refuses (`ErrMemoryNotArchivable`, text meant for the model) a memory already inactive (archived by an agent, the user or a merge), a checkpoint summary, a starred memory, or a reason over 500 characters; which memories a conversation may see is the tool's check.
   `UndoMemoryMergeEvent` on an `archive` event restores the memory (`ErrMemoryNotFound` when the user deleted it since).
   `UpdateMemory` setting it active (the Archived view's Unarchive) also restores it: it clears the archive columns and closes the open archive event, so that event cannot be undone over a later archive.
-  `ActiveMemoryIDs` backs the agent's re-check of memory lines replayed from earlier turns, and `MemoryIDsCreatedInChat` (the sandbox re-check) requires an active memory too, so an archived memory is not replayed.
+  `ActiveMemoriesForReplay` batches the current audience, pin, scope and source chat IDs of the owner's active memories and summaries without loading their text.
   No agent path deletes a memory; the user's own `DeleteMemory` is unchanged.
 - **Memory scope versus source chat:** `Memory.Scope` controls retrieval scope (`User`, `Chat`, or `Summary`); the optional `chat` edge records a memory's source conversation and is valid for User-scoped Global and Personality memories too.
   Moves preserve that provenance edge.
@@ -302,7 +303,7 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
   `ListMemoryMergeEvents` takes `OnlyChatID` (fold events whose survivor memory was created in that chat; link events are excluded).
   `CreateCompactionEvent` also stores the segment's non-memory loaded context (`loaded_context`: entities, summaries, files, conversation chunks, by type); events from before it read back with none.
   `SetCompactionEventExtractionLog` replaces a compaction event's `extraction_log` (ADR 0x058); the extraction loop saves it before its first call and after every round.
-  `MemoryIDsCreatedInChat` re-checks persisted memory ids against the chat's own memories.
+  A sandbox passes its chat ID to `ActiveMemoriesForReplay` to restrict the lookup to its own records.
   `toChatModel` leaves out the personality scratchpad for a sandboxed chat; `GetChat` fills `Chat.Scratchpad` with the chat's own sandbox scratchpad for its current personality instead (`sandbox_scratchpad.go`: `SandboxScratchpad` rows keyed by chat and personality, FK-cascaded from the chat, the personality and the user), so a turn and `GetChatContext` see only that.
   `AppendSandboxScratchpad` and `RewriteChatScratchpad` are the sandbox counterparts of `AppendPersonalityScratchpad` and `RewritePersonalityScratchpad`: same bounds, notes appended mid-rewrite kept, and writes serialized by locking the chat row.
   `UpdateSandboxScratchpad` refuses a chat that is no longer sandboxed (`ErrChatNotSandboxed`), `UpdateChat` deletes a chat's sandbox scratchpads when it leaves the sandbox, and a scratchpad snapshot that names a chat reverts into that sandbox.
@@ -316,7 +317,7 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
   `GetJob` reads every column except `draft_agent_run` (`jobReadColumns`): the client polls it.
   `ChatMessage.job_run` and `Job.job_run` record the agent job a scheduled run is for, with its prompt (ADR 0x040): `CreateJob` and `CreateChatMessage` save it, and a partial reply from an Advanced draft takes the ticket's (`consumeDraftAgentRunToMessageTx`).
   `CreateChat` honours `Chat.DisabledTools`, and gives a chat created sandboxed with no list of its own the registered sandbox defaults (`models.SandboxDefaultDisabledTools`), so every creation path starts a sandbox the same way.
-  `memoryOfChat` (`memory_chat_scope.go`) is the one predicate for "the chat's own memories": created in it AND Chat- or Summary-scoped; `MemoryIDsCreatedInChat`, `ensureMemoriesCreatedInChatTx` and the `OnlyChatID` merge-event filter all use it, so a User-scoped memory that merely came from the chat is outside the sandbox.
+  `memoryOfChat` (`memory_chat_scope.go`) is the one predicate for "the chat's own memories": created in it AND Chat- or Summary-scoped; `ActiveMemoriesForReplay`, `ensureMemoriesCreatedInChatTx` and the `OnlyChatID` merge-event filter all use it, so a User-scoped memory that merely came from the chat is outside the sandbox.
   `ListFileAttachmentsInChatScope` returns a conversation's uploads (plus a personality's documents when a personality id is given); a sandboxed chat passes none, so it sees only its own uploads.
   The account export (`whatiff_context_scope`, omitted for `account`), account backup and conversation import carry the chat's `context_scope`; absent reads as `account`.
   `WithChatMemoriesOnly` confines `PersistMemoryMergeGroup` and `PersistMemoryLinkGroup` to memories the asking chat created (`ErrMemoryOutsideChat`, nothing written) and makes anything they create Chat-scoped.

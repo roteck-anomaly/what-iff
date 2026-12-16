@@ -310,6 +310,38 @@ type recallResult struct {
 	Error           string                 `json:"error,omitempty"`
 }
 
+// RecallResultCanReplay checks an older Find Context result before the history builder
+// can reuse it. A raw result can mix several memories with a summary or a distilled
+// answer. It carries no reliable row ID for every piece, so only the separately
+// saved, permission-checked memory snippets can bring those facts back.
+func RecallResultCanReplay(output string) bool {
+	var result recallResult
+	if err := json.Unmarshal([]byte(output), &result); err != nil {
+		return false
+	}
+	// Keep ordinary file, bookmark and conversation reads. Origin, investigation,
+	// related facts and lifecycle history can all expose memory-derived text.
+	switch result.Mode {
+	case recallModeSearch, recallModeFetch, recallModeConversation, recallModeBookmarks:
+	default:
+		return false
+	}
+	if len(result.Memories) > 0 || len(result.LifecycleEvents) > 0 || result.Answer != "" || len(result.Sources) > 0 {
+		return false
+	}
+	for _, chunk := range result.Chunks {
+		if chunk.SourceType != "file" && chunk.SourceType != "conversation" {
+			return false
+		}
+	}
+	for _, conversation := range result.Conversations {
+		if conversation.Summary != "" {
+			return false
+		}
+	}
+	return true
+}
+
 // setPageCursor fills the pagination envelope for 1-based page stores. next_page_token is set only
 // when has_more is true — it always encodes the *next* page, never the current one, so a follow-up
 // response never re-emits the request cursor.

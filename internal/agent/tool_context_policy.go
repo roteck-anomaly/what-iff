@@ -69,6 +69,10 @@ func toolContextPolicyFor(toolName string) toolContextPolicy {
 		tools.ListMoodsToolSpec.Name:
 		// Retrieval / listing results: stable enough to persist without expiry.
 		return toolContextPolicy{persist: true, ttlTurns: noTTL}
+	case tools.UpdateMemoryToolSpec.Name:
+		// The edit confirmation includes both the old and new text. Neither copy
+		// should return through tool history after the owner changes visibility.
+		return toolContextPolicy{persist: false}
 	case tools.CreateMemoryToolSpec.Name,
 		tools.ArchiveMemoryToolSpec.Name,
 		tools.MoveFilesToolSpec.Name,

@@ -22,7 +22,7 @@ func TestToolContextPolicyFor(t *testing.T) {
 	}{
 		{"subagent persists forever", tools.RunSubagentToolSpec.Name, true, noTTL, false},
 		{"image gen persists forever", tools.GenerateImageToolSpec.Name, true, noTTL, false},
-		{"find_context persists forever", tools.RecallToolSpec.Name, true, noTTL, false},
+		{"eligible find_context results have no expiry", tools.RecallToolSpec.Name, true, noTTL, false},
 		{"web search has TTL", tools.ToolNameWebSearch, true, webSearchTTLTurns, false},
 		{"fetched page shares the web search TTL", tools.ToolNameFetchPage, true, webSearchTTLTurns, false},
 		{"create_memory dropped", tools.CreateMemoryToolSpec.Name, false, 0, false},
@@ -91,7 +91,7 @@ func TestSelectPersistedToolResults_SkipsEmptyAndErrors(t *testing.T) {
 	turns := []*models.ChatMessage{
 		assistantWithTools(&models.ToolCall{ToolName: tools.RecallToolSpec.Name, ToolError: "boom"}),
 		assistantWithTools(&models.ToolCall{ToolName: tools.RecallToolSpec.Name, ToolOutput: "   "}),
-		assistantWithTools(&models.ToolCall{ToolName: tools.RecallToolSpec.Name, ToolOutput: "real content"}),
+		assistantWithTools(&models.ToolCall{ToolName: tools.RecallToolSpec.Name, ToolOutput: `{"mode":"fetch","chunks":[{"source_type":"file","text":"real content"}]}`}),
 	}
 	got := selectPersistedToolResults(turns)
 	require.Len(t, got, 1)
@@ -152,7 +152,7 @@ func TestSelectPersistedToolResults_TruncatesLargeOutput(t *testing.T) {
 	turns := []*models.ChatMessage{
 		assistantWithTools(&models.ToolCall{
 			ToolName:   tools.RecallToolSpec.Name,
-			ToolOutput: strings.Repeat("y", maxToolResultChars+500),
+			ToolOutput: `{"mode":"fetch","chunks":[{"source_type":"file","text":"` + strings.Repeat("y", maxToolResultChars+500) + `"}]}`,
 		}),
 	}
 	got := selectPersistedToolResults(turns)

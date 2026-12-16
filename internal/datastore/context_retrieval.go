@@ -193,6 +193,12 @@ func (d *Datastore) ListChatRetrievedRefs(ctx context.Context, userID, chatID uu
 		Where(
 			entchatmessagecontextitem.HasChatMessageWith(entchatmessage.IDIn(ids...)),
 			entchatmessagecontextitem.RefNEQ(""),
+			// Legacy summary snippets have no verifiable source row. Let a fresh,
+			// permission-checked summary replace one instead of suppressing retrieval.
+			entchatmessagecontextitem.Or(
+				entchatmessagecontextitem.TypeNEQ(models.AdditionalContextTypeSummary),
+				entchatmessagecontextitem.And(entchatmessagecontextitem.MemoryIDNotNil(), entchatmessagecontextitem.MemoryIDNEQ(uuid.Nil)),
+			),
 		).
 		Unique(true).
 		Select(entchatmessagecontextitem.FieldRef).

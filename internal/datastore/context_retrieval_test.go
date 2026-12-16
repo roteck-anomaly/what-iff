@@ -114,7 +114,11 @@ func TestListChatRetrievedRefs_WindowSinceCheckpoint(t *testing.T) {
 	withItems("u2", "entity:alex", "") // a memory item carries no ref
 	gone := withItems("u3", "entity:taken-back")
 	require.NoError(t, ds.dbClient.ChatMessage.UpdateOneID(gone).SetSupersededAt(time.Now()).Exec(ctx))
-	u4 := withItems("u4", "summary:abc", "entity:alex")
+	u4 := withItems("u4", "entity:alex")
+	// Only a summary with a verifiable memory ID can replay. Its legacy counterpart
+	// must leave room in the next search for a fresh permission-checked snippet.
+	require.NoError(t, ds.dbClient.ChatMessageContextItem.Create().SetChatMessageID(u4).SetType(models.AdditionalContextTypeSummary).SetContent("saved").SetRef("summary:abc").SetMemoryID(uuid.New()).Exec(ctx))
+	require.NoError(t, ds.dbClient.ChatMessageContextItem.Create().SetChatMessageID(u4).SetType(models.AdditionalContextTypeSummary).SetContent("legacy").SetRef("summary:old").Exec(ctx))
 
 	refs, err := ds.ListChatRetrievedRefs(ctx, f.userID, f.chatID, &checkpoint, 50, uuid.Nil)
 	require.NoError(t, err)

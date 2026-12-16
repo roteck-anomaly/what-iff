@@ -5,10 +5,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/theimaginaryfoundation/what-iff/ent"
 	entchat "github.com/theimaginaryfoundation/what-iff/ent/chat"
 	"github.com/theimaginaryfoundation/what-iff/ent/memory"
 	"github.com/theimaginaryfoundation/what-iff/ent/predicate"
-	"github.com/theimaginaryfoundation/what-iff/ent/user"
+	"github.com/theimaginaryfoundation/what-iff/internal/models"
 )
 
 // memoryOfChat matches the memories that belong to chatID in the sandbox sense: created in it AND
@@ -21,53 +22,29 @@ func memoryOfChat(chatID uuid.UUID) predicate.Memory {
 	)
 }
 
-// MemoryIDsCreatedInChat returns which of ids are owner-scoped, still active and belong to chatID:
-// its Chat-scoped memories and its own checkpoint summary. A User-scoped memory keeps the chat it
-// was created in as provenance, but it is the account's, so it does not count. It backs
-// re-filtering of memory context persisted on earlier turns of a sandboxed chat: only memories of
-// the chat itself may be replayed there, and not once archived (ADR 0x036).
-func (d *Datastore) MemoryIDsCreatedInChat(ctx context.Context, userID, chatID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]struct{}, error) {
-	out := map[uuid.UUID]struct{}{}
-	if len(ids) == 0 {
-		return out, nil
+// ActiveMemoriesForReplay loads the current permissions for saved snippets in one batch.
+// Only the referenced, active rows belonging to this account can authorize replay. A
+// sandbox also limits the query to its own chat memories and checkpoint summary.
+func (d *Datastore) ActiveMemoriesForReplay(ctx context.Context, userID, onlyChatID uuid.UUID, memoryIDs []uuid.UUID) ([]*models.Memory, error) {
+	if len(memoryIDs) == 0 {
+		return nil, nil
 	}
-	found, err := d.dbClient.Memory.Query().
-		Where(
-			memory.IDIn(ids...),
-			memory.HasOwnerWith(user.ID(userID)),
-			memory.StatusEQ(memory.StatusActive),
-			memoryOfChat(chatID),
-		).
-		IDs(ctx)
-	if err != nil {
-		return out, err
+	query := d.dbClient.Memory.Query().Where(memory.OwnerID(userID), memory.StatusEQ(memory.StatusActive), memory.IDIn(memoryIDs...))
+	if onlyChatID != uuid.Nil {
+		query.Where(memoryOfChat(onlyChatID))
 	}
-	for _, id := range found {
-		out[id] = struct{}{}
-	}
-	return out, nil
-}
 
-// ActiveMemoryIDs returns which of ids are the user's memories and still active. It backs the
-// re-check of memory context replayed from earlier turns of an ordinary chat, so a memory archived
-// since (by an agent, a merge or the user) is not shown again (ADR 0x036).
-func (d *Datastore) ActiveMemoryIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]struct{}, error) {
-	out := map[uuid.UUID]struct{}{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	found, err := d.dbClient.Memory.Query().
-		Where(
-			memory.IDIn(ids...),
-			memory.HasOwnerWith(user.ID(userID)),
-			memory.StatusEQ(memory.StatusActive),
-		).
-		IDs(ctx)
+	// Fetch only the permission fields and source IDs. The saved text is already on
+	// the message, and no conversation body or memory content is needed to check it.
+	rows, err := query.WithChat(func(chatQuery *ent.ChatQuery) { chatQuery.Select(entchat.FieldID) }).
+		Select(memory.FieldID, memory.FieldOwnerID, memory.FieldAudience, memory.FieldScope, memory.FieldPinnedPersonalityID).
+		All(ctx)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	for _, id := range found {
-		out[id] = struct{}{}
+	memories := make([]*models.Memory, 0, len(rows))
+	for _, row := range rows {
+		memories = append(memories, toMemoryModel(row))
 	}
-	return out, nil
+	return memories, nil
 }
