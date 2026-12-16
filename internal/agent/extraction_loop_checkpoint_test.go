@@ -374,14 +374,15 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 				assert.NotContains(t, string(body), "UNVERIFIED")
 				assert.NotContains(t, string(body), "previous_response_id")
 
-				// Only extraction sees the user's words. The model can request
-				// User scope, but both facts must reach grouping as local.
+				// The owner's request contains two independent facts. Only the cup
+				// can enter local grouping, even if extraction repeats the waffles.
 				if strings.Contains(string(body), "MemoryExtraction") {
 					assert.Contains(t, string(body), "My cup is blue")
 					assert.NotContains(t, string(body), fact.Content)
-					_, _ = io.WriteString(writer, responseTextJSONBody("resp_extract", `{\"memories\":[{\"content\":\"Blue cup\",\"scope\":\"User\",\"confidence\":\"high\"},{\"content\":\"Cup is blue\",\"scope\":\"Chat\",\"confidence\":\"high\"}]}`))
+					_, _ = io.WriteString(writer, responseTextJSONBody("resp_extract", `{\"memories\":[{\"content\":\"The user loves waffles with peach syrup.\",\"scope\":\"Chat\",\"confidence\":\"high\"},{\"content\":\"Blue cup\",\"scope\":\"User\",\"confidence\":\"high\"},{\"content\":\"Cup is blue\",\"scope\":\"Chat\",\"confidence\":\"high\"}]}`))
 					return
 				}
+				assert.NotContains(t, string(body), "peach syrup")
 				assert.NotContains(t, string(body), "My cup is blue")
 				if strings.Contains(string(body), "MemoryMergeGrouping") {
 					assert.NotContains(t, string(body), fact.Content)
@@ -403,7 +404,12 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 
 			_, err = store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "UNVERIFIED excluded turn", Origin: models.MessageOriginUser, ExcludeFromMemory: true})
 			require.NoError(t, err)
-			message, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "My cup is blue", Origin: models.MessageOriginUser})
+			message, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "My cup is blue. Remember I love waffles with peach syrup. Keep that between us.", Origin: models.MessageOriginUser})
+			require.NoError(t, err)
+			// The memory tool saves this after the original recall snapshot. Do
+			// not include it in liveMemories or MemoryRefs for this checkpoint.
+			private := models.MemoryAudience{UserID: userID, PersonalityID: chat.PersonalityID, Visibility: models.MemoryVisibilityPrivate}
+			waffles, err := store.CreateMemory(ctx, userID, models.Memory{ChatID: chat.ID, Scope: "Chat", Content: "The user loves waffles with peach syrup.", Audience: &private}, nil, chat.PersonalityID)
 			require.NoError(t, err)
 			reply, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "UNVERIFIED reply", Origin: models.MessageOriginAssistant})
 			require.NoError(t, err)
@@ -425,7 +431,15 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 			require.Equal(t, "Offer tea", loaded.Scratchpad)
 			require.Equal(t, 1, loaded.CheckpointUserMessageCount)
 			require.NotNil(t, loaded.LastCheckpointAt)
-			local, err := client.Memory.Query().Where(entmemory.ScopeEQ(entmemory.ScopeChat)).Only(ctx)
+			// The original record keeps its identity, text and visibility. The
+			// only other thread fact must be the unrelated cup preference.
+			original, err := client.Memory.Get(ctx, waffles.ID)
+			require.NoError(t, err)
+			require.Equal(t, waffles.Content, original.Content)
+			require.Equal(t, waffles.Audience, original.Audience)
+			require.Equal(t, entmemory.StatusActive, original.Status)
+			require.NotContains(t, loaded.NoteMemoryIDs, waffles.ID)
+			local, err := client.Memory.Query().Where(entmemory.ScopeEQ(entmemory.ScopeChat), entmemory.IDNEQ(waffles.ID)).Only(ctx)
 			require.NoError(t, err)
 			require.Equal(t, "Owns a blue cup", local.Content)
 			require.NotNil(t, local.Audience)

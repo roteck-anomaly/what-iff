@@ -210,8 +210,34 @@ func (a *Agent) runVerifiedCheckpoint(ctx context.Context, userID uuid.UUID, cha
 		}
 		collapsed := stampExtractedProvenance(memoryutil.CollapseExtractedMemories(extracted), chatContext.externalMemoryChat())
 		candidates := buildMemoryMergeCandidates(nil, localFacts, collapsed)
+
+		// ----[ Keep explicit privacy choices when the same fact is learned twice ]----\
+		// The reply can save a memory after the turn's recall snapshot. Compare
+		// against current records before grouping so a private fact cannot be
+		// sent to the merge model, folded into another fact or linked as Local.
+		var protectedFacts map[string]bool
+		if len(candidates) > 0 {
+			protectedFacts, err = a.ds.CheckpointFactHashes(ctx, chat)
+			if err != nil {
+				logger.Warn("failed to check existing checkpoint facts", zap.Error(err))
+				return
+			}
+		}
+		// Filter before assigning model-facing indices. This also keeps an older
+		// Local duplicate from being mixed into a different newly learned fact.
+		candidates = slices.DeleteFunc(candidates, func(candidate memoryMergeCandidate) bool {
+			return protectedFacts[datastore.CheckpointFactHash(candidate.Content)]
+		})
 		groups := a.inferMemoryMergeGroups(ctx, userID, "", candidates)
 		plan := planMemoryCompaction(groups, candidates)
+		// A merge can rephrase several different candidates into the exact
+		// protected wording. Leave its original rows alone in that case.
+		// Links keep their input text, which was checked before grouping.
+		plan.Folds = slices.DeleteFunc(plan.Folds, func(fold memoryFoldPlan) bool {
+			return protectedFacts[datastore.CheckpointFactHash(fold.Group.CanonicalContent)]
+		})
+		// ------- /
+
 		if len(plan.Folds)+len(plan.Links) > 0 {
 			// Follow committed survivors and links instead of trusting the
 			// model's indices or carrying a retired ID into either note.

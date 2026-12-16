@@ -142,6 +142,7 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   The request excludes assistant replies, previous notes, tools, saved recall and the provider response chain.
   New facts receive Chat scope and Local visibility for the originating bot and conversation, even when the model asks for User scope.
   Only verified local facts from this chat enter the grouping request.
+  The checkpoint compares both candidate text and proposed merged wording against hashes of active non-local facts in the originating chat to prevent a second Local copy.
   Shared facts retain their own grants and never participate in automatic folds or links.
   The datastore rechecks the existing members before writing and returns the committed IDs for note verification.
   When an account has a protected personality, the owner can still inspect merge history but bots cannot search its unverified historical text.

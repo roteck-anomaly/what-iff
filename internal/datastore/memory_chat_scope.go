@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/google/uuid"
 
 	"github.com/theimaginaryfoundation/what-iff/ent"
@@ -16,6 +18,7 @@ import (
 	"github.com/theimaginaryfoundation/what-iff/ent/predicate"
 	entschema "github.com/theimaginaryfoundation/what-iff/ent/schema"
 	"github.com/theimaginaryfoundation/what-iff/ent/user"
+	"github.com/theimaginaryfoundation/what-iff/internal/memoryutil"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 )
 
@@ -94,6 +97,40 @@ func (d *Datastore) CheckpointUserMessages(ctx context.Context, chat *models.Cha
 		}
 	}
 	return messages, nil
+}
+
+// CheckpointFactHashes lets extraction recognize an existing fact without
+// granting access to its text, source ID or permissions. Only the current
+// conversation is checked, including facts saved after recall ran for this turn.
+func (d *Datastore) CheckpointFactHashes(ctx context.Context, chat *models.Chat) (map[string]bool, error) {
+	// Keep ordinary Local facts on the existing merge path. Restrict the
+	// database read to protected text from this bot, even in a large chat.
+	contents, err := d.dbClient.Memory.Query().Where(
+		memory.OwnerID(chat.UserID), memory.ScopeEQ(memory.ScopeChat), memory.StatusEQ(memory.StatusActive), memory.AudienceNotNil(),
+		memory.Or(memory.PinnedPersonalityIDIsNil(), memory.PinnedPersonalityID(chat.PersonalityID)),
+		memory.HasChatWith(entchat.ID(chat.ID), entchat.HasOwnerWith(user.ID(chat.UserID)),
+			entchat.HasPersonalityWith(entpersonality.ID(chat.PersonalityID), entpersonality.MemoryPrivacy(true))),
+		func(selector *entsql.Selector) {
+			selector.Where(sqljson.ValueEQ(memory.FieldAudience, chat.PersonalityID.String(), sqljson.Path("personality_id")))
+			selector.Where(sqljson.ValueNEQ(memory.FieldAudience, string(models.MemoryVisibilityLocal), sqljson.Path("visibility")))
+		},
+	).Select(memory.FieldContent).Strings(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	hashes := make(map[string]bool, len(contents))
+	for _, content := range contents {
+		hashes[CheckpointFactHash(content)] = true
+	}
+	return hashes, nil
+}
+
+// CheckpointFactHash ignores capitalization, spacing and a final sentence
+// period. Preserve numbers, names and internal punctuation so separate facts
+// about the same subject can still be learned independently.
+func CheckpointFactHash(content string) string {
+	return contentHash(strings.TrimSuffix(memoryutil.NormalizeContentForDedupe(content), "."))
 }
 
 // NoteFacts loads only active, explicitly labelled facts. A missing row invalidates

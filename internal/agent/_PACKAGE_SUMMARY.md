@@ -491,6 +491,7 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
 - **Verified checkpoint notes** in `conversation_summary.go` use an isolated memory model request for both provider paths when `Chat.MemoryPrivacy` is set.
   Only fresh, explicitly labelled facts enter the request, including the verified sources of previous notes.
   A separate extraction request sees only user text from this checkpoint window and respects the turn and history memory switches.
+  Candidate text and proposed fold wording that match a saved non-local fact from this chat are excluded from local writes.
   New facts and the verified local subset enter grouping without the previous response, shared recall or persona instructions.
   The plan follows committed survivors and linked rows and removes retired IDs before reloading the facts for both notes.
   A failed protected write or an unverifiable source set leaves the checkpoint window unchanged.

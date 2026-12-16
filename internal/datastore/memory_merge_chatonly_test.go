@@ -196,6 +196,43 @@ func TestListMemoryMergeEvents_OnlyChatID_ShowsFoldsOfThisChatsMemories(t *testi
 
 // ----[ Protected checkpoint writes ]----\
 
+// Comparison stays inside the current bot's conversation. Other conversations,
+// archived facts and ordinary Local observations must not suppress new learning.
+func TestCheckpointFactHashesRespectTheSourceConversation(t *testing.T) {
+	store, cleanup := newTestDatastore(t, createMemoryImportTestSchema, alterChatsTableForAgentJobTests)
+	defer cleanup()
+	ctx := t.Context()
+	userID, chatID, otherChatID, personalityID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	createTestUser(t, store, userID)
+	createTestPersonality(t, store, personalityID, userID)
+	for _, destination := range []uuid.UUID{chatID, otherChatID} {
+		createTestChat(t, store, destination, userID)
+		require.NoError(t, store.dbClient.Chat.UpdateOneID(destination).SetPersonalityID(personalityID).Exec(ctx))
+	}
+	chat := &models.Chat{ID: chatID, UserID: userID, PersonalityID: personalityID}
+	for _, visibility := range []models.MemoryVisibility{models.MemoryVisibilityPrivate, models.MemoryVisibilityRestricted, models.MemoryVisibilityPublic, models.MemoryVisibilityLocal} {
+		rule := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: visibility}
+		if visibility == models.MemoryVisibilityRestricted {
+			rule.AllowedChatIDs = []uuid.UUID{otherChatID}
+		}
+		content := "Prefers   tea " + string(visibility) + "."
+		_, err := store.CreateMemory(ctx, userID, models.Memory{ChatID: chatID, Content: content, Scope: "Chat", Audience: &rule}, nil, personalityID)
+		require.NoError(t, err)
+	}
+	private := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPrivate}
+	_, err := store.CreateMemory(ctx, userID, models.Memory{ChatID: otherChatID, Content: "Only elsewhere", Scope: "Chat", Audience: &private}, nil, personalityID)
+	require.NoError(t, err)
+	_, err = store.CreateMemory(ctx, userID, models.Memory{ChatID: chatID, Content: "Archived", Scope: "Chat", Status: models.MemoryStatusInactive, Audience: &private}, nil, personalityID)
+	require.NoError(t, err)
+	hashes, err := store.CheckpointFactHashes(ctx, chat)
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{
+		CheckpointFactHash("PREFERS tea private"):    true,
+		CheckpointFactHash("Prefers tea restricted"): true,
+		CheckpointFactHash("Prefers tea public"):     true,
+	}, hashes)
+}
+
 // Chat scope alone is insufficient. Even in one conversation, a shared
 // memory must never be rewritten, linked or retired by local extraction.
 func TestProtectedCheckpointFoldsAndLinks(t *testing.T) {
