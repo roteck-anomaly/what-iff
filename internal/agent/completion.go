@@ -85,7 +85,7 @@ func (a *Agent) Complete(ctx context.Context, req models.CompletionRequest) (*mo
 		}
 		return nil, err
 	}
-	t := utilityTarget{name: m.Name, provider: m.Provider, connection: conn, reasoningSupport: m.ReasoningSupport, kind: m.EffectiveKind()}
+	t := utilityTarget{name: m.Name, provider: m.Provider, connection: conn, reasoningSupport: m.ReasoningSupport, reasoningEffort: req.ReasoningEffort, kind: m.EffectiveKind()}
 	if conn != nil {
 		t.provider = conn.Preset
 	} else if t.provider == "" {

@@ -7,35 +7,57 @@ import (
 	"github.com/google/uuid"
 )
 
-// VerifiedOwnerDM contains only the destination and the unique event key.
+// DiscordTask selects one model for one kind of work. An omitted model
+// inherits the sandbox's model. Zero keeps the task's normal output budget.
+type DiscordTask struct {
+	ModelID         *uuid.UUID      `json:"model_id"`
+	MaxOutputTokens int             `json:"max_output_tokens"`
+	ReasoningEffort ReasoningEffort `json:"reasoning_effort"`
+}
+
+// VerifiedDiscordTurn belongs to one authenticated event. The owner permission
+// is separate from the route so even an owner speaking in a guild gets no DM grant.
 // Copying a chat to another account, personality or thread cannot transfer access.
-type VerifiedOwnerDM struct {
+type VerifiedDiscordTurn struct {
+	Task                                   DiscordTask
+	Utilities                              []UtilityModelSetting
+	Timezone                               string
+	OwnerDM                                bool
+	PairedChats                            []uuid.UUID
+	Context                                string
+	Images                                 [][]byte
+	SharedFacts                            []string
 	UserID, ChatID, PersonalityID, EventID uuid.UUID
 }
 
+// IsOwnerDM requires a verified DM event as well as an exact destination.
+func (binding *VerifiedDiscordTurn) IsOwnerDM(chat *Chat) bool {
+	return binding.Matches(chat) && binding.OwnerDM
+}
+
 // Matches ties the proof to the destination even when a tool copies a chat.
-func (binding *VerifiedOwnerDM) Matches(chat *Chat) bool {
+func (binding *VerifiedDiscordTurn) Matches(chat *Chat) bool {
 	return binding != nil && binding.EventID != uuid.Nil && binding.ChatID == chat.ID &&
 		binding.UserID == chat.UserID && binding.PersonalityID == chat.PersonalityID
 }
 
-type ownerDMKey struct{}
+type discordTurnKey struct{}
 
-// WithOwnerDM limits the proof to the part of the turn loading the chat and recall.
-func WithOwnerDM(ctx context.Context, binding *VerifiedOwnerDM) context.Context {
-	return context.WithValue(ctx, ownerDMKey{}, binding)
+// WithDiscordTurn limits the proof to the part of the turn loading the chat and recall.
+func WithDiscordTurn(ctx context.Context, binding *VerifiedDiscordTurn) context.Context {
+	return context.WithValue(ctx, discordTurnKey{}, binding)
 }
 
-// OwnerDMFromContext returns nil for ordinary chat reads and unrelated jobs.
-func OwnerDMFromContext(ctx context.Context) *VerifiedOwnerDM {
-	binding, _ := ctx.Value(ownerDMKey{}).(*VerifiedOwnerDM)
+// DiscordTurnFromContext returns nil for ordinary chat reads and unrelated jobs.
+func DiscordTurnFromContext(ctx context.Context) *VerifiedDiscordTurn {
+	binding, _ := ctx.Value(discordTurnKey{}).(*VerifiedDiscordTurn)
 	return binding
 }
 
 // Chat represents a named chat session that allows users to maintain specific contexts for particular tasks
 type Chat struct {
 	// This turn's verified destination accompanies memory and note checks, never chat JSON.
-	OwnerDM *VerifiedOwnerDM `json:"-"`
+	DiscordTurn *VerifiedDiscordTurn `json:"-"`
 	// MemoryPrivacy requires verified source memories before using a shared note.
 	MemoryPrivacy bool `json:"-"`
 	// Keep only the IDs behind notes that passed the current read check. The

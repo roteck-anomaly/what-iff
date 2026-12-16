@@ -77,6 +77,19 @@ Send a text-only `owner_dm` request with the usual write token, `message`, `clie
 
 The time must be within 60 seconds of the API clock. The database rejects another delivery of that event to the same thread while its message exists. The server refuses native relay destinations, archived threads, non-sandboxes, attachments, rituals and model or response overrides. A successful request starts one normal billable user turn. The pairing grants no additional webhook read scope and does not conceal stored messages from the account or its read tokens.
 
+### Paired Discord operations
+
+The optional `channels` array in each pairing lists objects with numeric `guild_id`, numeric `discord_channel_id` and a distinct sandbox `thread_id`. Never reuse a DM thread for a guild. Ordinary webhook sends are blocked for all reserved threads.
+
+Send `POST /api/webhooks/chat/{chatId}/discord` with both token scopes. Set `X-Discord-Bridge-Signature` to the hexadecimal HMAC-SHA256 of the UTF-8 bytes of `v2`, a line feed, the canonical destination chat UUID, a line feed and the exact JSON body. Include the paired account, personality, owner, bot, channel, guild (zero for DM), current Unix timestamp and action. The API accepts a 60-second clock difference. The full schema is in OpenAPI.
+
+- `message` includes actual author and event IDs. Only direct events from the owner receive DM access. A signed context and up to eight inline images are used for one input. The complete request must fit in 9 MiB. Each accepted event starts a billable reply. A repeated event cannot start another reply while the saved message exists.
+- `list` returns up to 100 paired chat facts from the requested offset. `save` requires the displayed ID and revision plus the new visibility and allowed chat IDs. A conflict requires a reload. Only the DM route accepts these operator commands.
+- `models` lists the account's chat models. `task` can select a model, supported reasoning effort and token budget on a message or a stateless call. A message may also override the memory, memory_merge and simple utility roles for that turn.
+- `think` makes a metered stateless call with the paired personality and supplied prompt. It has no tools, history, scratchpad or memory access. Treat timeouts as uncertain and never retry a paid call automatically.
+
+A pairing key together with the account token grants access to paired memory text and changes. Keep the files private. Model responses, posted messages and existing conversation history can repeat information already shared. Revoking a fact prevents future retrieval and cannot retract past text.
+
 ### Where new operations belong
 
 An operation goes on the webhook surface only if all of these hold:

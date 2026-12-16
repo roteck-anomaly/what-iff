@@ -9,6 +9,11 @@ import (
 )
 
 type Provider interface {
+	ListModelsForUser(ctx context.Context, userID uuid.UUID) ([]*models.Model, error)
+	GetChat(ctx context.Context, userID, chatID uuid.UUID) (*models.Chat, error)
+	IsExternalRelayChat(ctx context.Context, userID, chatID uuid.UUID) (bool, error)
+	DiscordMemories(ctx context.Context, pairing *models.VerifiedDiscordTurn, destination *models.Chat, offset int) ([]*models.Memory, error)
+	SetDiscordMemoryAudience(ctx context.Context, pairing *models.VerifiedDiscordTurn, edit models.DiscordMemoryEdit) error
 	CreateWebhookToken(ctx context.Context, userID uuid.UUID, name string, scopes []models.WebhookScope) (*models.WebhookToken, string, error)
 	ListWebhookTokens(ctx context.Context, userID uuid.UUID) ([]*models.WebhookToken, error)
 	RevokeWebhookToken(ctx context.Context, userID, tokenID uuid.UUID) error
@@ -27,6 +32,7 @@ type Provider interface {
 }
 
 type MessageAgent interface {
+	Complete(ctx context.Context, request models.CompletionRequest) (*models.Completion, error)
 	HandleUserMessage(ctx context.Context, request models.ChatMessage) (*models.ChatMessageResponse, error)
 	HandleAgentJobPromptAsync(ctx context.Context, chatID uuid.UUID, prompt string, modelOverrideID *uuid.UUID, personalityOverrideID *uuid.UUID) (*models.ChatMessageResponse, error)
 	HandleAgentJobPrompt(ctx context.Context, chatID uuid.UUID, prompt string, modelOverrideID *uuid.UUID, personalityOverrideID *uuid.UUID, ritualIDs []uuid.UUID, trackingJob *models.Job) (*models.ChatMessage, error)

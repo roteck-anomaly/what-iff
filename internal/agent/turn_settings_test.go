@@ -120,3 +120,13 @@ func TestWithTurnSettingsUsage_NilChatContext(t *testing.T) {
 	require.Equal(t, "m", u.Model)
 	require.Empty(t, u.AgentLoop)
 }
+
+// A task choice applies to this bot's current turn without editing the chat.
+func TestDiscordReasoningIsTemporary(t *testing.T) {
+	agent := &Agent{logger: zap.NewNop()}
+	chat := &models.Chat{ContextScope: models.ContextScopeSandbox, DiscordTurn: &models.VerifiedDiscordTurn{Task: models.DiscordTask{ReasoningEffort: models.ReasoningEffortHigh}}}
+	turn := &chatContext{model: "glm-5.3", modelProvider: "zai", chat: chat}
+	agent.resolveTurnSettings(context.Background(), turn, nil)
+	require.Equal(t, models.ReasoningEffortHigh, turn.turnSettings.ReasoningEffort)
+	require.Nil(t, chat.TurnSettingValues.ReasoningEffort)
+}

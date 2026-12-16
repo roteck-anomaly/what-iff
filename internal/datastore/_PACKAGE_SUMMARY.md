@@ -2,6 +2,9 @@
 
 ## Role
 
+- `discord_memory.go` limits the editor and approved sharing to active Chat-scoped facts in paired sandboxes.
+  An edit must match the current row revision and every grant must belong to the pairing.
+
 - Only protected.json carries labelled facts in a memory ZIP.
   Restore validates destinations before embedding and applies the audience in the insert transaction.
   Plain account exports omit protected checkpoint prose and reopen the message window.

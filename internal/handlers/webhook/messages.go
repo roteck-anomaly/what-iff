@@ -68,10 +68,10 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) handleWebhookUserMode(w http.ResponseWriter, ctx context.Context, req models.WebhookChatMessageRequest, chatID uuid.UUID, binding *models.VerifiedOwnerDM) {
+func (h *Handler) handleWebhookUserMode(w http.ResponseWriter, ctx context.Context, req models.WebhookChatMessageRequest, chatID uuid.UUID, binding *models.VerifiedDiscordTurn) {
 	ctx = metering.WithTurnSource(ctx, metering.TurnSourceWebhook)
 	response, err := h.agent.HandleUserMessage(ctx, models.ChatMessage{
-		OwnerDM:     binding,
+		DiscordTurn: binding,
 		ChatID:      chatID,
 		Message:     req.Message,
 		Origin:      models.MessageOriginUser,

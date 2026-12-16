@@ -2,6 +2,9 @@
 
 ## Role
 
+- Signed Discord events add current observations, images and expressly shared facts only to their own final user input.
+  Model overrides use the normal turn checks and pin utility choices to that request only.
+
 Orchestrates assistant behavior: user turns, OpenAI/Anthropic calls, tool execution loops, memories, rituals, scratchpads, checkpoints, file/MCP context, and background agent jobs.
 
 ## Responsibilities

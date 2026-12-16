@@ -2,6 +2,8 @@
 
 ## Role
 
+- `VerifiedDiscordTurn` carries one event, approved destinations, transient attachments and per-task model choices outside JSON snapshots.
+
 - `ArchivedAudience` keeps the visibility, scope, pin and selected conversation IDs together in protected memory exports without a live DM proof.
 
 **Shared API and domain DTOs** used by HTTP handlers, the agent, and datastore adapters — JSON tags and field shapes aligned with `openapi.yaml` and Ent-backed persistence where applicable.
@@ -78,7 +80,7 @@
   `MemoryMergeEventFilters.OnlyChatID` limits merge history to folds of memories created in one chat.
 - **Memory audience:** `Memory.Audience` holds an optional internal `MemoryAudience` for a single account and personality.
   `MemoryVisibility` distinguishes private, restricted, local and public recall by WhatIff chat ID.
-  Private access depends on a request-only `VerifiedOwnerDM` on the destination chat, while a restricted grant can also name an exact destination.
+  Private access depends on a request-only `VerifiedDiscordTurn` on the destination chat, while a restricted grant can also name an exact destination.
   The pairing never comes from a memory row or chat JSON.
   The datastore restores the saved rule and the memory owner's ID while leaving the verified DM ID unset.
   `Memory.NoteReadableBy` requires all original facts to pass their current audience, pin and scope checks.

@@ -17,45 +17,30 @@ import (
 // ownerDMBinding is the operator's private pairing, never part of the webhook payload.
 // A write token alone cannot choose a Discord account, redirect a DM or sign a message.
 type ownerDMBinding struct {
-	UserID           uuid.UUID `json:"user_id"`
-	ThreadID         uuid.UUID `json:"thread_id"`
-	PersonalityID    uuid.UUID `json:"personality_id"`
-	DiscordUserID    uint64    `json:"discord_user_id"`
-	DiscordBotID     uint64    `json:"discord_bot_id"`
-	DiscordChannelID uint64    `json:"discord_channel_id"`
-	SigningKey       string    `json:"signing_key"`
+	Channels         []discordChannel `json:"channels,omitempty"`
+	UserID           uuid.UUID        `json:"user_id"`
+	ThreadID         uuid.UUID        `json:"thread_id"`
+	PersonalityID    uuid.UUID        `json:"personality_id"`
+	DiscordUserID    uint64           `json:"discord_user_id"`
+	DiscordBotID     uint64           `json:"discord_bot_id"`
+	DiscordChannelID uint64           `json:"discord_channel_id"`
+	SigningKey       string           `json:"signing_key"`
+}
+
+// Each enabled location owns a separate sandbox, including threads inside a channel.
+type discordChannel struct {
+	GuildID   uint64    `json:"guild_id"`
+	ChannelID uint64    `json:"discord_channel_id"`
+	ThreadID  uuid.UUID `json:"thread_id"`
 }
 
 // verifyOwnerDM reserves paired threads for signed webhook sends. An ordinary
 // unpaired send returns (nil, true). A failed check never becomes an ordinary send.
-func verifyOwnerDM(userID, chatID uuid.UUID, request models.WebhookChatMessageRequest, now int64) (*models.VerifiedOwnerDM, bool) {
+func verifyOwnerDM(userID, chatID uuid.UUID, request models.WebhookChatMessageRequest, now int64) (*models.VerifiedDiscordTurn, bool) {
 	ordinary := request.Mode != models.WebhookMessageModeOwnerDM && request.OwnerDMProof == ""
-	path, configured := os.LookupEnv("WHATIFF_OWNER_DM_BINDINGS")
-	if !configured {
-		return nil, ordinary
-	}
-
-	// Read on each send so revoking a pairing takes effect without restarting the API.
-	// Missing or ambiguous configuration cannot prove which threads are reserved.
-	contents, err := os.ReadFile(path)
-	var bindings []ownerDMBinding
-	if err != nil || json.Unmarshal(contents, &bindings) != nil || len(bindings) == 0 {
+	selected, valid := discordBinding(chatID)
+	if !valid {
 		return nil, false
-	}
-	var selected *ownerDMBinding
-	threads := make(map[uuid.UUID]bool)
-	personalities := make(map[uuid.UUID]bool)
-	for index := range bindings {
-		binding := &bindings[index]
-		if binding.UserID == uuid.Nil || binding.ThreadID == uuid.Nil || binding.PersonalityID == uuid.Nil ||
-			binding.DiscordUserID == 0 || binding.DiscordBotID == 0 || binding.DiscordChannelID == 0 ||
-			threads[binding.ThreadID] || personalities[binding.PersonalityID] {
-			return nil, false
-		}
-		threads[binding.ThreadID], personalities[binding.PersonalityID] = true, true
-		if binding.ThreadID == chatID {
-			selected = binding
-		}
 	}
 	if selected == nil {
 		return nil, ordinary
@@ -63,7 +48,7 @@ func verifyOwnerDM(userID, chatID uuid.UUID, request models.WebhookChatMessageRe
 
 	// ----[ Verify one text-only user turn ]----\
 	// Unsigned options must never add a file, a ritual or a previous model response.
-	if selected.UserID != userID || request.Mode != models.WebhookMessageModeOwnerDM || request.ModelID != nil ||
+	if selected.ThreadID != chatID || selected.UserID != userID || request.Mode != models.WebhookMessageModeOwnerDM || request.ModelID != nil ||
 		request.ResponseID != nil || len(request.Attachments) != 0 || len(request.Rituals) != 0 || strings.Contains(request.ClientTimezone, "\n") {
 		return nil, false
 	}
@@ -95,5 +80,48 @@ func verifyOwnerDM(userID, chatID uuid.UUID, request models.WebhookChatMessageRe
 	// The same Discord event always produces the same database key, even if
 	// re-signed later. The message insert decides which concurrent send wins.
 	eventID := uuid.NewSHA1(chatID, []byte("discord-dm:"+strconv.FormatUint(messageID, 10)))
-	return &models.VerifiedOwnerDM{UserID: userID, ChatID: chatID, PersonalityID: selected.PersonalityID, EventID: eventID}, true
+	return &models.VerifiedDiscordTurn{OwnerDM: true, UserID: userID, ChatID: chatID, PersonalityID: selected.PersonalityID, EventID: eventID}, true
+}
+
+// discordBinding checks the entire file so two bots cannot claim the same
+// sandbox and an ordinary webhook cannot write into a reserved channel.
+func discordBinding(chatID uuid.UUID) (*ownerDMBinding, bool) {
+	path, configured := os.LookupEnv("WHATIFF_OWNER_DM_BINDINGS")
+	if !configured {
+		return nil, true
+	}
+
+	// Read on each send so revoking a pairing takes effect without restarting the API.
+	// Missing or ambiguous configuration cannot prove which threads are reserved.
+	contents, err := os.ReadFile(path)
+	var bindings []ownerDMBinding
+	if err != nil || json.Unmarshal(contents, &bindings) != nil || len(bindings) == 0 {
+		return nil, false
+	}
+	var selected *ownerDMBinding
+	threads := make(map[uuid.UUID]bool)
+	personalities := make(map[uuid.UUID]bool)
+	for index := range bindings {
+		binding := &bindings[index]
+		if binding.UserID == uuid.Nil || binding.ThreadID == uuid.Nil || binding.PersonalityID == uuid.Nil ||
+			binding.DiscordUserID == 0 || binding.DiscordBotID == 0 || binding.DiscordChannelID == 0 ||
+			threads[binding.ThreadID] || personalities[binding.PersonalityID] {
+			return nil, false
+		}
+		threads[binding.ThreadID], personalities[binding.PersonalityID] = true, true
+		channels := map[uint64]bool{binding.DiscordChannelID: true}
+		for _, route := range binding.Channels {
+			if route.ThreadID == uuid.Nil || route.ChannelID == 0 || route.GuildID == 0 || channels[route.ChannelID] || threads[route.ThreadID] {
+				return nil, false
+			}
+			channels[route.ChannelID], threads[route.ThreadID] = true, true
+			if route.ThreadID == chatID {
+				selected = binding
+			}
+		}
+		if binding.ThreadID == chatID {
+			selected = binding
+		}
+	}
+	return selected, true
 }

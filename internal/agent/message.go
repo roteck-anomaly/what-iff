@@ -758,6 +758,26 @@ func (a *Agent) HandleUserMessage(ctx context.Context, request models.ChatMessag
 	if err := a.refuseLockedAccount(ctx, userID); err != nil {
 		return nil, err
 	}
+	// A signed bridge may select different models for replies and background
+	// work. Validate each account choice before saving anything, and pin it
+	// only to this asynchronous turn so other bots keep their own settings.
+	if turn := request.DiscordTurn; turn != nil {
+		if turn.Timezone != "" {
+			ctx = context.WithValue(ctx, middleware.ClientTimezoneKey, turn.Timezone)
+		}
+		request.TurnOptions = &models.TurnOptions{ModelID: turn.Task.ModelID, MaxOutputTokens: turn.Task.MaxOutputTokens}
+		for _, choice := range turn.Utilities {
+			choice.Scope = models.UtilityScopeAccount
+			if _, err := a.turnModel(ctx, userID, *choice.ModelID); err != nil {
+				return nil, err
+			}
+			target, err := a.settingTarget(ctx, userID, choice)
+			if err != nil {
+				return nil, err
+			}
+			ctx = withUtilityTarget(ctx, choice.Role, target)
+		}
+	}
 	// A turn that names a model the sender cannot use fails here, before anything is stored
 	// (ErrTurnModelUnavailable), rather than as a failed job or on the chat's model.
 	if id := request.TurnOptions.TurnModelID(); id != nil {
@@ -791,7 +811,7 @@ func (a *Agent) HandleUserMessage(ctx context.Context, request models.ChatMessag
 	}
 	// Request-only, never stored: carried to the turn in memory (nil on an ordinary send).
 	chatMessage.TurnOptions = request.TurnOptions
-	chatMessage.OwnerDM = request.OwnerDM
+	chatMessage.DiscordTurn = request.DiscordTurn
 	chatMessage.ModerationChecked = moderateTurnText != nil
 
 	// Create a job for asynchronous processing
@@ -2639,11 +2659,11 @@ func (a *Agent) prepareChatContextOn(ctx context.Context, userID uuid.UUID, chat
 	defer a.timeTurnStage(ctx, turnStagePrepareContext)()
 	// Only this saved event can introduce the pairing. Scope it to this load
 	// so later retries and independent jobs cannot inherit a previous DM.
-	if binding := chatMessage.OwnerDM; binding != nil {
+	if binding := chatMessage.DiscordTurn; binding != nil {
 		if binding.EventID != chatMessage.ID {
 			return nil, datastore.ErrOwnerDMRejected
 		}
-		ctx = models.WithOwnerDM(ctx, binding)
+		ctx = models.WithDiscordTurn(ctx, binding)
 	}
 	parentChat, err := a.ds.GetChat(ctx, userID, chatMessage.ChatID)
 	if err != nil {

@@ -343,3 +343,35 @@ func TestFetchRecentMessages_DatastoreErrorReturnsEmptySlice(t *testing.T) {
 	require.NotNil(t, msgs)
 	require.Empty(t, msgs)
 }
+
+// Discord observations belong only to the signed event. They cannot become
+// system instructions, history, or the next request's image attachments.
+func TestDiscordContextIsEventScoped(t *testing.T) {
+	builder, err := newMessageContextBuilder(nil, &telemetry.Telemetry{Logger: zap.NewNop()}, nil,
+		func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, int, *time.Time, string) []*models.ChatMessage {
+			return nil
+		}, nil)
+	require.NoError(t, err)
+	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ContextScope: models.ContextScopeSandbox}
+	message := &models.ChatMessage{ID: uuid.New(), ChatID: chat.ID, Message: "request"}
+	chat.DiscordTurn = &models.VerifiedDiscordTurn{ChatID: chat.ID, UserID: chat.UserID, PersonalityID: chat.PersonalityID, EventID: message.ID,
+		Context: "untrusted transcript", SharedFacts: []string{"authorized detail"}, Images: [][]byte{[]byte("GIF89a")}}
+	request := messageContextBuildRequest{Chat: chat, UserID: chat.UserID, UserPrompt: message.Message, CurrentMessage: message}
+	turn, err := builder.build(context.Background(), request)
+	require.NoError(t, err)
+	for _, segment := range turn.Segments {
+		if segment.Kind == provider.SegmentKindUserMessage {
+			require.Contains(t, segment.Content, "authorized detail")
+			require.Contains(t, segment.Content, "untrusted transcript")
+			require.Len(t, segment.UserImages, 1)
+		} else {
+			require.NotContains(t, segment.Content, "untrusted transcript")
+		}
+	}
+	message.ID = uuid.New()
+	next, err := builder.build(context.Background(), request)
+	require.NoError(t, err)
+	last := next.Segments[len(next.Segments)-1]
+	require.Equal(t, "request", last.Content)
+	require.Empty(t, last.UserImages)
+}

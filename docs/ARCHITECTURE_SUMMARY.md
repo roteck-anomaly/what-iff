@@ -109,7 +109,10 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   A deterministic message ID prevents duplicate delivery while the message exists.
   A normal send, history read or retry cannot reconstruct the pairing from a thread ID.
   See [the webhook pairing contract](integrations.md#verified-owner-dms).
-  These settings are internal only.
+  The signed Discord editor can grant a fact to another paired sandbox of the same personality.
+  The bridge passes only approved facts as transient user input after checking the current event.
+  Sandbox queries, tools, summaries, files and source messages stay confined to their original chat.
+  A guild event from the owner has no DM privilege.
   Saved memory and summary snippets from earlier messages are checked again against their active source rows before each reply.
   A missing source ID or failed permission lookup leaves the snippet out.
   Old Find Context results containing memory material and memory edit confirmations are omitted from tool replay.

@@ -54,9 +54,9 @@ func (audience *MemoryAudience) Allows(chat *Chat, sourceChatID uuid.UUID) bool 
 	// after a change, and a channel grant cannot implicitly include its child threads.
 	switch audience.Visibility {
 	case MemoryVisibilityPrivate:
-		return chat.OwnerDM.Matches(chat)
+		return chat.DiscordTurn.IsOwnerDM(chat)
 	case MemoryVisibilityRestricted:
-		return chat.OwnerDM.Matches(chat) || slices.Contains(audience.AllowedChatIDs, chat.ID)
+		return chat.DiscordTurn.IsOwnerDM(chat) || slices.Contains(audience.AllowedChatIDs, chat.ID)
 	case MemoryVisibilityLocal:
 		return chat.ID == sourceChatID
 	case MemoryVisibilityPublic:
@@ -306,6 +306,22 @@ type MemoryEmbeddingCandidate struct {
 	OwnerID   uuid.UUID
 	Content   string
 	CreatedAt time.Time
+}
+
+// DiscordFact adds display text and its origin to the editable fields.
+type DiscordFact struct {
+	DiscordMemoryEdit
+	Content string    `json:"content"`
+	ChatID  uuid.UUID `json:"chat_id"`
+}
+
+// DiscordMemoryEdit names one displayed revision, never a replacement fact
+// or a claimed owner. Both the account and the personality come from the pairing.
+type DiscordMemoryEdit struct {
+	ID             uuid.UUID        `json:"id"`
+	UpdatedAt      time.Time        `json:"updated_at"`
+	Visibility     MemoryVisibility `json:"visibility"`
+	AllowedChatIDs []uuid.UUID      `json:"allowed_chat_ids"`
 }
 
 // ArchivedAudience travels only in protected.json. Keeping scope and pin beside

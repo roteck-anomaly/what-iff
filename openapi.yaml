@@ -8689,6 +8689,81 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /webhooks/chat/{chatId}/discord:
+    post:
+      summary: Run a signed operation for a paired Discord sandbox
+      description: |
+        Requires chat:read, messages:write and a separate server-configured bridge pairing.
+        Sign the exact body as specified in docs/integrations.md. Only message accepts guild routes.
+        List and save manage individual facts. Think runs a metered stateless completion.
+        Models lists chat models available to this account.
+      tags: [Webhooks]
+      security:
+        - webhookAuth: []
+      parameters:
+        - {name: chatId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: X-Discord-Bridge-Signature, in: header, required: true, schema: {type: string, pattern: '^[a-f0-9]{64}$'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
+              properties:
+                action: {type: string, enum: [message, list, save, think, models]}
+                timestamp: {type: integer, format: int64}
+                user_id: {type: string, format: uuid}
+                personality_id: {type: string, format: uuid}
+                discord_user_id: {type: integer, format: int64}
+                discord_bot_id: {type: integer, format: int64}
+                discord_channel_id: {type: integer, format: int64}
+                guild_id: {type: integer, format: int64}
+                author_id: {type: integer, format: int64}
+                message_id: {type: integer, format: int64}
+                message: {type: string}
+                client_timezone: {type: string}
+                context: {type: string}
+                images: {type: array, maxItems: 8, items: {type: string, format: byte}}
+                offset: {type: integer, minimum: 0}
+                task:
+                  type: object
+                  properties:
+                    model_id: {type: string, format: uuid}
+                    max_output_tokens: {type: integer, minimum: 0, maximum: 32768}
+                    reasoning_effort: {type: string, enum: ['', 'off', low, medium, high]}
+                utilities:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      role: {type: string, enum: [memory, memory_merge, simple]}
+                      model_id: {type: string, format: uuid}
+                      reasoning_effort: {type: string}
+                      service_tier: {type: string}
+                edit:
+                  type: object
+                  required: [id, updated_at, visibility, allowed_chat_ids]
+                  properties:
+                    id: {type: string, format: uuid}
+                    updated_at: {type: string, format: date-time}
+                    visibility: {type: string, enum: [private, restricted, local, public]}
+                    allowed_chat_ids: {type: array, items: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Page of facts and thread IDs, save confirmation, model choices or stateless reply
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '202':
+          description: Accepted message
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookChatMessageResponse'}
+        '403': {description: Invalid pairing, signature, scope or destination}
+        '409': {description: Memory or permissions changed}
+        '413': {description: Body exceeds 9 MiB}
+        '502': {description: Stateless generation unavailable}
   /webhooks/chat/{chatId}/messages:
     post:
       summary: Send webhook message to chat

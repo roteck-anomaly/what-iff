@@ -21,7 +21,13 @@ func (a *Agent) resolveTurnSettings(ctx context.Context, chatCtx *chatContext, m
 	}
 	levels := models.TurnSettingLevels{Job: models.JobTurnSettingsFromContext(ctx)}
 	if chatCtx.chat != nil {
-		levels.Thread = chatCtx.chat.TurnSettingValues.Level()
+		// Change only the copy used for this turn. Never persist a bridge
+		// override into the personality, the account or the chat defaults.
+		values := chatCtx.chat.TurnSettingValues
+		if turn := chatCtx.chat.DiscordTurn; turn != nil && turn.Task.ReasoningEffort != "" {
+			values.ReasoningEffort = &turn.Task.ReasoningEffort
+		}
+		levels.Thread = values.Level()
 		levels.Sandboxed = chatCtx.chat.IsSandboxed()
 		if !levels.Sandboxed && a.ds != nil {
 			fromPersonality, fromAccount, err := a.ds.InheritedTurnSettings(ctx, chatCtx.chat.UserID, chatCtx.chat.PersonalityID)

@@ -82,7 +82,7 @@ curl -s -X POST "$WHATIFF_API/webhooks/chat/$CHAT_ID/messages" \
 
 You can also send `"client_timezone": "Europe/London"` so the personality sees times in your timezone.
 
-Use `owner_dm` only with a Discord bridge paired by your server operator. The bridge signs each message. A paired thread rejects other webhook sends. Anyone with **Read threads** can still read its messages. A sandbox still limits recall to its own conversation.
+Use `owner_dm` only with a Discord bridge paired by your server operator. The bridge signs each message. A paired thread rejects other webhook sends. Anyone with **Read threads** can still read its messages. A paired Discord bridge can pass facts you explicitly share to another paired conversation. It cannot use that permission to read the original messages.
 
 A `user` message answers like this:
 

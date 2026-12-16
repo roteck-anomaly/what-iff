@@ -37,6 +37,8 @@ type CompletionMessage struct {
 
 // CompletionRequest is one completion.
 type CompletionRequest struct {
+	// Apply the requested effort only where the selected provider supports it.
+	ReasoningEffort ReasoningEffort
 	// UserID is the account the call runs, and is metered, as.
 	UserID uuid.UUID
 	// ModelID is the model to call: one the account may use (the catalog, or a model on one of

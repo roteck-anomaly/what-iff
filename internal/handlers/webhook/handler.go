@@ -44,6 +44,9 @@ func (h *Handler) RegisterWebhookRoutes(router *mux.Router) {
 	}
 
 	route("/chat/{chatId}/messages", write, h.SendChatMessage, http.MethodPost)
+	// A bridge can both read and write. Require both token scopes in addition
+	// to its independent per-bot signature on the complete request body.
+	router.Handle("/chat/{chatId}/discord", read(write(http.HandlerFunc(h.Discord)))).Methods(http.MethodPost)
 
 	route("/chat", read, h.ListChats, http.MethodGet)
 	route("/personality", read, h.ListPersonalities, http.MethodGet)

@@ -3,6 +3,9 @@ package webhook
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -22,6 +25,7 @@ import (
 )
 
 type mockProvider struct {
+	Provider
 	createChatMessageFn func(ctx context.Context, userID uuid.UUID, chatMessage models.ChatMessage) (*models.ChatMessage, error)
 	createTokenFn       func(ctx context.Context, userID uuid.UUID, name string, scopes []models.WebhookScope) (*models.WebhookToken, string, error)
 
@@ -58,6 +62,7 @@ func (m *mockProvider) CreateChatMessage(ctx context.Context, userID uuid.UUID, 
 }
 
 type mockAgent struct {
+	MessageAgent
 	handleUserMessageFn     func(ctx context.Context, request models.ChatMessage) (*models.ChatMessageResponse, error)
 	handleBackgroundAsyncFn func(ctx context.Context, chatID uuid.UUID, prompt string, modelOverrideID *uuid.UUID, personalityOverrideID *uuid.UUID) (*models.ChatMessageResponse, error)
 	lastUserMessageInput    *models.ChatMessage
@@ -311,4 +316,58 @@ func TestOwnerDMProof(t *testing.T) {
 	denied(binding.UserID, binding.ThreadID, request, timestamp)
 	require.NoError(t, os.Remove(path))
 	denied(binding.UserID, binding.ThreadID, request, timestamp)
+}
+
+// Exercise the real scoped route and dispatch. A guild message by the owner is
+// still a guild event. Changing its text or moving its signature to the DM fails.
+func TestSignedDiscordDispatch(t *testing.T) {
+	binding := ownerDMBinding{UserID: testOwner, ThreadID: uuid.New(), PersonalityID: uuid.New(), DiscordUserID: 11, DiscordBotID: 22,
+		DiscordChannelID: 33, SigningKey: strings.Repeat("aa", 32), Channels: []discordChannel{{GuildID: 44, ChannelID: 55, ThreadID: uuid.New()}}}
+	path := t.TempDir() + "/pairings.json"
+	t.Setenv("WHATIFF_OWNER_DM_BINDINGS", path)
+	encoded, err := json.Marshal([]ownerDMBinding{binding})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, encoded, 0600))
+	agent := &mockAgent{handleUserMessageFn: func(ctx context.Context, message models.ChatMessage) (*models.ChatMessageResponse, error) {
+		return &models.ChatMessageResponse{ID: message.DiscordTurn.EventID, JobID: "test"}, nil
+	}}
+	handler := NewHandler(&mockProvider{}, agent, zap.NewNop())
+	post := func(scopes []models.WebhookScope, pathID, signatureID uuid.UUID, request discordRequest, alter bool) int {
+		t.Helper()
+		body, err := json.Marshal(request)
+		require.NoError(t, err)
+		key, err := hex.DecodeString(binding.SigningKey)
+		require.NoError(t, err)
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte("v2\n" + signatureID.String() + "\n"))
+		mac.Write(body)
+		if alter {
+			body = bytes.Replace(body, []byte("hello"), []byte("other"), 1)
+		}
+		incoming := httptest.NewRequest(http.MethodPost, "/webhooks/chat/"+pathID.String()+"/discord", bytes.NewReader(body))
+		incoming.Header.Set("Authorization", "Bearer test")
+		incoming.Header.Set("X-Discord-Bridge-Signature", hex.EncodeToString(mac.Sum(nil)))
+		response := httptest.NewRecorder()
+		readRouter(handler, scopes).ServeHTTP(response, incoming)
+		return response.Code
+	}
+	event := discordRequest{Action: "message", Timestamp: time.Now().Unix(), UserID: testOwner, PersonalityID: binding.PersonalityID,
+		OwnerID: 11, BotID: 22, ChannelID: 55, GuildID: 44, AuthorID: 11, MessageID: 66, Message: "hello"}
+	channel := binding.Channels[0].ThreadID
+	require.Equal(t, 403, post(readScopes, channel, channel, event, false))
+	require.Equal(t, 403, post(writeScopes, channel, channel, event, false))
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, true))
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, channel, event, false))
+	require.Nil(t, agent.lastUserMessageInput)
+	require.Equal(t, 202, post(models.AllWebhookScopes, channel, channel, event, false))
+	require.False(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
+	event.Action = "list"
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	event.Action, event.GuildID, event.ChannelID, event.AuthorID = "message", 0, 33, 77
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.AuthorID = 11
+	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	require.True(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
+	_, allowed := verifyOwnerDM(testOwner, channel, models.WebhookChatMessageRequest{Mode: models.WebhookMessageModeUser}, time.Now().Unix())
+	require.False(t, allowed)
 }

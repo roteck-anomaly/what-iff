@@ -13279,6 +13279,145 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/webhooks/chat/{chatId}/discord": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a signed operation for a paired Discord sandbox
+         * @description Requires chat:read, messages:write and a separate server-configured bridge pairing.
+         *     Sign the exact body as specified in docs/integrations.md. Only message accepts guild routes.
+         *     List and save manage individual facts. Think runs a metered stateless completion.
+         *     Models lists chat models available to this account.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "X-Discord-Bridge-Signature": string;
+                };
+                path: {
+                    chatId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        action: "message" | "list" | "save" | "think" | "models";
+                        /** Format: int64 */
+                        timestamp: number;
+                        /** Format: uuid */
+                        user_id: string;
+                        /** Format: uuid */
+                        personality_id: string;
+                        /** Format: int64 */
+                        discord_user_id: number;
+                        /** Format: int64 */
+                        discord_bot_id: number;
+                        /** Format: int64 */
+                        discord_channel_id: number;
+                        /** Format: int64 */
+                        guild_id?: number;
+                        /** Format: int64 */
+                        author_id?: number;
+                        /** Format: int64 */
+                        message_id?: number;
+                        message?: string;
+                        client_timezone?: string;
+                        context?: string;
+                        images?: string[];
+                        offset?: number;
+                        task?: {
+                            /** Format: uuid */
+                            model_id?: string;
+                            max_output_tokens?: number;
+                            /** @enum {string} */
+                            reasoning_effort?: "" | "off" | "low" | "medium" | "high";
+                        };
+                        utilities?: {
+                            /** @enum {string} */
+                            role?: "memory" | "memory_merge" | "simple";
+                            /** Format: uuid */
+                            model_id?: string;
+                            reasoning_effort?: string;
+                            service_tier?: string;
+                        }[];
+                        edit?: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date-time */
+                            updated_at: string;
+                            /** @enum {string} */
+                            visibility: "private" | "restricted" | "local" | "public";
+                            allowed_chat_ids: string[];
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Page of facts and thread IDs, save confirmation, model choices or stateless reply */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+                /** @description Accepted message */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WebhookChatMessageResponse"];
+                    };
+                };
+                /** @description Invalid pairing */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Memory or permissions changed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Body exceeds 9 MiB */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Stateless generation unavailable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/webhooks/chat/{chatId}/messages": {
         parameters: {
             query?: never;

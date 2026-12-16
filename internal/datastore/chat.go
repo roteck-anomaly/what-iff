@@ -657,7 +657,7 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 	chatModel := toChatModel(entChat)
 	// The turn may have waited in a queue. Check the live destination again
 	// before reading even the first protected summary or scratchpad source.
-	if binding := models.OwnerDMFromContext(ctx); binding != nil && binding.ChatID == id {
+	if binding := models.DiscordTurnFromContext(ctx); binding != nil && binding.ChatID == id {
 		if !binding.Matches(chatModel) || !chatModel.IsSandboxed() || entChat.Archived {
 			return nil, ErrOwnerDMRejected
 		}
@@ -668,7 +668,23 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 		if external {
 			return nil, ErrOwnerDMRejected
 		}
-		chatModel.OwnerDM = binding
+		// Keep only approved text in the current prompt. Never attach another
+		// thread's messages or write copies into the receiving sandbox.
+		turn := *binding
+		chatModel.DiscordTurn = &turn
+		if len(turn.PairedChats) > 1 {
+			facts, err := d.DiscordMemories(ctx, &turn, chatModel, 0)
+			if err != nil {
+				return nil, err
+			}
+			remaining := 8000
+			for _, fact := range facts {
+				if len(fact.Content) <= remaining {
+					turn.SharedFacts = append(turn.SharedFacts, fact.Content)
+					remaining -= len(fact.Content)
+				}
+			}
+		}
 	}
 	if chatModel.MemoryPrivacy {
 		// A protected chat never falls back to the unverified legacy summary,

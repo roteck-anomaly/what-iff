@@ -293,7 +293,7 @@ func (d *Datastore) CreateChatMessage(ctx context.Context, userID uuid.UUID, cha
 	// A signed DM must still belong to this account and the pinned personality.
 	// Refuse an archived, unsandboxed or externally relayed thread before saving any text.
 	destination := tx.Chat.Query().Where(entchat.ID(chatMessage.ChatID), entchat.HasOwnerWith(user.ID(userID)))
-	if binding := chatMessage.OwnerDM; binding != nil {
+	if binding := chatMessage.DiscordTurn; binding != nil {
 		if binding.ChatID != chatMessage.ChatID || binding.UserID != userID || binding.EventID == uuid.Nil || chatMessage.Origin != models.MessageOriginUser {
 			return nil, rollbackWith(tx, d.logger, ErrOwnerDMRejected)
 		}
@@ -304,6 +304,13 @@ func (d *Datastore) CreateChatMessage(ctx context.Context, userID uuid.UUID, cha
 		}
 		if external {
 			return nil, rollbackWith(tx, d.logger, ErrOwnerDMRejected)
+		}
+		// A bridge turn can bring explicitly shared facts into the prompt.
+		// Force source-checked checkpoints before the first such message.
+		if len(binding.PairedChats) > 0 {
+			if err := tx.Personality.Update().Where(personality.ID(binding.PersonalityID), personality.HasUserWith(user.ID(userID)), personality.MemoryPrivacy(false)).SetMemoryPrivacy(true).Exec(ctx); err != nil {
+				return nil, rollbackWith(tx, d.logger, err)
+			}
 		}
 	}
 	chatExists, err := destination.Exist(ctx)
@@ -333,8 +340,8 @@ func (d *Datastore) CreateChatMessage(ctx context.Context, userID uuid.UUID, cha
 
 	// Reserve this Discord event atomically with its message. Ordinary sends
 	// still receive a fresh ID from Ent, regardless of any ID in the request.
-	if chatMessage.OwnerDM != nil {
-		create.SetID(chatMessage.OwnerDM.EventID)
+	if chatMessage.DiscordTurn != nil {
+		create.SetID(chatMessage.DiscordTurn.EventID)
 	}
 
 	if chatMessage.Origin == models.MessageOriginAssistant {
@@ -407,7 +414,7 @@ func (d *Datastore) CreateChatMessage(ctx context.Context, userID uuid.UUID, cha
 
 	entChatMessage, err := create.Save(ctx)
 	if err != nil {
-		if chatMessage.OwnerDM != nil && ent.IsConstraintError(err) {
+		if chatMessage.DiscordTurn != nil && ent.IsConstraintError(err) {
 			return nil, rollbackWith(tx, d.logger, ErrOwnerDMRejected)
 		}
 		d.logger.Error(i18n.T1("create.failed", "Entity", "chat message"), zap.Error(err))

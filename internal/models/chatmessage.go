@@ -87,7 +87,7 @@ func IsRetrievedContextType(t string) bool {
 
 type ChatMessage struct {
 	// Only the authenticated webhook send carries this pairing. History and retries have none.
-	OwnerDM *VerifiedOwnerDM `json:"-"`
+	DiscordTurn *VerifiedDiscordTurn `json:"-"`
 	// Steer is request-only (not stored on the message): the message was sent while an earlier turn
 	// in the chat was still running, for that turn to take in (ADR 0x042). See Job.Steer.
 	Steer bool `json:"-"`

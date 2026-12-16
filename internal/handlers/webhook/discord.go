@@ -1,0 +1,229 @@
+package webhook
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/mux"
+	"github.com/theimaginaryfoundation/what-iff/internal/handlers/handlerutils"
+	"github.com/theimaginaryfoundation/what-iff/internal/metering"
+	"github.com/theimaginaryfoundation/what-iff/internal/middleware"
+	"github.com/theimaginaryfoundation/what-iff/internal/models"
+)
+
+// discordRequest carries one signed command from the local bridge. The raw body,
+// including images and every ID, is authenticated before any command is acted on.
+type discordRequest struct {
+	Task          models.DiscordTask           `json:"task"`
+	Utilities     []models.UtilityModelSetting `json:"utilities"`
+	Action        string                       `json:"action"`
+	Timestamp     int64                        `json:"timestamp"`
+	UserID        uuid.UUID                    `json:"user_id"`
+	PersonalityID uuid.UUID                    `json:"personality_id"`
+	OwnerID       uint64                       `json:"discord_user_id"`
+	BotID         uint64                       `json:"discord_bot_id"`
+	GuildID       uint64                       `json:"guild_id"`
+	ChannelID     uint64                       `json:"discord_channel_id"`
+	AuthorID      uint64                       `json:"author_id"`
+	MessageID     uint64                       `json:"message_id"`
+	Message       string                       `json:"message"`
+	Context       string                       `json:"context"`
+	Images        [][]byte                     `json:"images"`
+	Timezone      string                       `json:"client_timezone"`
+	Edit          *models.DiscordMemoryEdit    `json:"edit"`
+	Offset        int                          `json:"offset"`
+}
+
+// Discord checks both scoped webhook authentication and the operator's independent
+// pairing. The path selects the actual destination, never a caller-supplied DM flag.
+func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx := r.Context()
+	userID, authenticated := middleware.GetUserIDFromContext(ctx)
+	chatID, err := uuid.Parse(mux.Vars(r)["chatId"])
+	deny := func() {
+		handlerutils.RespondWithError(w, h.logger, http.StatusForbidden, handlerutils.CodeNotSet, "Discord pairing or request rejected", nil)
+	}
+	if !authenticated || err != nil {
+		deny()
+		return
+	}
+	binding, valid := discordBinding(chatID)
+	if !valid || binding == nil || binding.UserID != userID {
+		deny()
+		return
+	}
+
+	// ----[ Authenticate the exact bytes and destination ]----\
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 9<<20))
+	if err != nil {
+		handlerutils.RespondWithError(w, h.logger, http.StatusRequestEntityTooLarge, handlerutils.CodeNotSet, "Discord request too large", nil)
+		return
+	}
+	key, err := hex.DecodeString(binding.SigningKey)
+	if err != nil || len(key) != 32 {
+		deny()
+		return
+	}
+	signature, err := hex.DecodeString(r.Header.Get("X-Discord-Bridge-Signature"))
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("v2\n" + chatID.String() + "\n"))
+	mac.Write(body)
+	var request discordRequest
+	now := time.Now().Unix()
+	if err != nil || !hmac.Equal(signature, mac.Sum(nil)) || json.Unmarshal(body, &request) != nil ||
+		request.Timestamp < now-60 || request.Timestamp > now+60 || request.UserID != userID || request.PersonalityID != binding.PersonalityID ||
+		request.BotID != binding.DiscordBotID || request.OwnerID != binding.DiscordUserID {
+		deny()
+		return
+	}
+	// ------- /
+
+	// Only an event in the exact owner DM can receive the private grant.
+	// Listing or editing facts is an operator action and never starts a DM turn.
+	ownerDM := chatID == binding.ThreadID && request.GuildID == 0 && request.ChannelID == binding.DiscordChannelID
+	paired := []uuid.UUID{binding.ThreadID}
+	channel := false
+	for _, route := range binding.Channels {
+		paired = append(paired, route.ThreadID)
+		if route.ThreadID == chatID && route.ChannelID == request.ChannelID && route.GuildID == request.GuildID {
+			channel = true
+		}
+	}
+	if !ownerDM && !channel {
+		deny()
+		return
+	}
+	turn := &models.VerifiedDiscordTurn{UserID: userID, ChatID: chatID, PersonalityID: binding.PersonalityID, PairedChats: paired}
+	if request.Task.MaxOutputTokens < 0 || request.Task.MaxOutputTokens > 32768 || (request.Task.ReasoningEffort != "" && !request.Task.ReasoningEffort.Valid()) {
+		deny()
+		return
+	}
+	if request.Action == "message" {
+		turn.Task, turn.Utilities, turn.Timezone = request.Task, request.Utilities, request.Timezone
+		roles := make(map[models.UtilityRole]bool)
+		for _, choice := range turn.Utilities {
+			if (choice.Role != models.UtilityRoleSimple && choice.Role != models.UtilityRoleMemory && choice.Role != models.UtilityRoleMemoryMerge) ||
+				roles[choice.Role] || choice.ModelID == nil || !choice.ServiceTier.Valid() || (choice.ReasoningEffort != "" && !choice.ReasoningEffort.Valid()) {
+				deny()
+				return
+			}
+			roles[choice.Role] = true
+		}
+		if request.AuthorID == 0 || request.AuthorID == binding.DiscordBotID || (ownerDM && request.AuthorID != binding.DiscordUserID) ||
+			request.MessageID == 0 || strings.TrimSpace(request.Message) == "" || len(request.Message) > 32768 || len(request.Context) > 131072 || len(request.Images) > 8 {
+			deny()
+			return
+		}
+		for _, image := range request.Images {
+			switch http.DetectContentType(image) {
+			case "image/png", "image/jpeg", "image/gif", "image/webp":
+			default:
+				deny()
+				return
+			}
+		}
+		turn.OwnerDM, turn.Context, turn.Images = ownerDM, request.Context, request.Images
+		// Use the same event namespace as the first version of the bridge.
+		turn.EventID = uuid.NewSHA1(chatID, []byte("discord-dm:"+strconv.FormatUint(request.MessageID, 10)))
+		message := models.WebhookChatMessageRequest{Message: request.Message, ClientTimezone: request.Timezone, Mode: models.WebhookMessageModeUser}
+		h.handleWebhookUserMode(w, ctx, message, chatID, turn)
+		return
+	}
+
+	// ----[ Private panel and planning requests ]----\
+	// These operations use the configured owner route, never a guild route.
+	// In particular a scheduled plan cannot read the DM's history or memories.
+	if !ownerDM || request.Offset < 0 || request.Offset > 1000000 {
+		deny()
+		return
+	}
+	chat, err := h.provider.GetChat(ctx, userID, chatID)
+	if err != nil || !chat.IsSandboxed() || chat.Archived == nil || *chat.Archived || chat.PersonalityID != binding.PersonalityID {
+		deny()
+		return
+	}
+	for _, id := range paired {
+		external, err := h.provider.IsExternalRelayChat(ctx, userID, id)
+		if err != nil || external {
+			deny()
+			return
+		}
+	}
+	switch request.Action {
+	case "save":
+		if request.Edit == nil || h.provider.SetDiscordMemoryAudience(ctx, turn, *request.Edit) != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the memory and check its destinations", nil)
+			return
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
+	case "list":
+		facts, err := h.provider.DiscordMemories(ctx, turn, nil, request.Offset)
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Cannot load paired memories", nil)
+			return
+		}
+		// Return the editor's allowlisted fields only. Unlabelled facts keep
+		// their original scope until the operator explicitly saves a rule.
+		rows := make([]models.DiscordFact, 0, len(facts))
+		for _, fact := range facts {
+			row := models.DiscordFact{Content: fact.Content, ChatID: fact.ChatID}
+			row.ID, row.UpdatedAt = fact.ID, fact.UpdatedAt
+			if fact.Audience != nil {
+				row.Visibility, row.AllowedChatIDs = fact.Audience.Visibility, fact.Audience.AllowedChatIDs
+			}
+			rows = append(rows, row)
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"facts": rows, "threads": paired})
+	case "models":
+		// The bot only needs names, capabilities and IDs. Connection secrets
+		// and provider configuration stay in the account.
+		available, err := h.provider.ListModelsForUser(ctx, userID)
+		if err != nil {
+			deny()
+			return
+		}
+		choices := make([]map[string]any, 0, len(available))
+		for _, model := range available {
+			if !model.Deleted && model.EffectiveKind() == models.ModelKindChat {
+				choices = append(choices, map[string]any{"id": model.ID, "name": model.Name, "provider": model.Provider, "connection": model.ConnectionName, "vision": model.VisionSupport})
+			}
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"models": choices})
+	case "think":
+		// Use WhatIff's metered, stateless completion path. There is no
+		// transcript, tool access or inherited authorization for this call.
+		if strings.TrimSpace(request.Message) == "" || len(request.Message) > 32768 {
+			deny()
+			return
+		}
+		modelID := chat.ModelID
+		if request.Task.ModelID != nil {
+			modelID = *request.Task.ModelID
+		}
+		limit := request.Task.MaxOutputTokens
+		if limit == 0 {
+			limit = 1800
+		}
+		reply, err := h.agent.Complete(ctx, models.CompletionRequest{
+			UserID: userID, ModelID: modelID, Source: metering.TurnSourceWebhook, MaxOutputTokens: int64(limit), ReasoningEffort: request.Task.ReasoningEffort,
+			Messages: []models.CompletionMessage{{Role: models.CompletionRoleSystem, Text: chat.SystemPrompt}, {Role: models.CompletionRoleUser, Text: request.Message}},
+		})
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusBadGateway, handlerutils.CodeNotSet, "Could not complete the planning request", nil)
+			return
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]string{"text": reply.Text})
+	default:
+		deny()
+	}
+	// ------- /
+}

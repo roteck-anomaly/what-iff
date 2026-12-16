@@ -1310,19 +1310,19 @@ func TestOwnerDMEventAndDestination(t *testing.T) {
 	chatID := createCMTestChat(t, store, userID, createCMTestModel(t, store))
 	require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetPersonalityID(personalityID).SetContextScope(entchat.ContextScopeSandbox).Exec(ctx))
 
-	binding := &models.VerifiedOwnerDM{UserID: userID, PersonalityID: personalityID, ChatID: chatID, EventID: uuid.New()}
-	request := models.ChatMessage{ChatID: chatID, Message: "one DM", OwnerDM: binding, Origin: models.MessageOriginUser}
+	binding := &models.VerifiedDiscordTurn{OwnerDM: true, UserID: userID, PersonalityID: personalityID, ChatID: chatID, EventID: uuid.New()}
+	request := models.ChatMessage{ChatID: chatID, Message: "one DM", DiscordTurn: binding, Origin: models.MessageOriginUser}
 	created, err := store.CreateChatMessage(ctx, userID, request)
 	require.NoError(t, err)
 	require.Equal(t, binding.EventID, created.ID)
-	require.Nil(t, created.OwnerDM)
+	require.Nil(t, created.DiscordTurn)
 	_, err = store.CreateChatMessage(ctx, userID, request)
 	require.ErrorIs(t, err, ErrOwnerDMRejected)
 
 	// Reopening the same thread by ID must not grant access, even with
 	// the same authenticated user and exactly the same personality.
 	private := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPrivate}
-	turn := models.WithOwnerDM(ctx, binding)
+	turn := models.WithDiscordTurn(ctx, binding)
 	verified, err := store.GetChat(turn, userID, chatID)
 	require.NoError(t, err)
 	require.True(t, private.Allows(verified, chatID))
@@ -1339,7 +1339,53 @@ func TestOwnerDMEventAndDestination(t *testing.T) {
 	fixture.binding(t, fixture.bot(t).ID, "public")
 	_, err = store.GetChat(turn, userID, chatID)
 	require.ErrorIs(t, err, ErrOwnerDMRejected)
-	request.OwnerDM = &models.VerifiedOwnerDM{UserID: userID, PersonalityID: personalityID, ChatID: chatID, EventID: uuid.New()}
+	request.DiscordTurn = &models.VerifiedDiscordTurn{OwnerDM: true, UserID: userID, PersonalityID: personalityID, ChatID: chatID, EventID: uuid.New()}
 	_, err = store.CreateChatMessage(ctx, userID, request)
 	require.ErrorIs(t, err, ErrOwnerDMRejected)
+}
+
+// The owner panel may share one fact, never the messages around it. Check
+// the effective prompt material after every edit, including a revoked grant.
+func TestPairedDiscordSharing(t *testing.T) {
+	store, cleanup := newTestDatastore(t, createGeneratedTestSchema)
+	defer cleanup()
+	ctx := context.Background()
+	userID, personalityID := createCMTestUser(t, store), uuid.New()
+	createTestPersonality(t, store, personalityID, userID)
+	modelID := createCMTestModel(t, store)
+	var ids []uuid.UUID
+	for range 4 {
+		id := createCMTestChat(t, store, userID, modelID)
+		require.NoError(t, store.dbClient.Chat.UpdateOneID(id).SetPersonalityID(personalityID).SetContextScope(entchat.ContextScopeSandbox).Exec(ctx))
+		ids = append(ids, id)
+	}
+	pairing := models.VerifiedDiscordTurn{UserID: userID, PersonalityID: personalityID, ChatID: ids[0], PairedChats: ids[:3]}
+	for _, id := range []uuid.UUID{ids[1], ids[3]} {
+		_, err := store.CreateMemory(ctx, userID, models.Memory{Content: "ride plans", ChatID: id, Scope: "Chat"}, nil, personalityID)
+		require.NoError(t, err)
+	}
+	load := func(index int) []string {
+		t.Helper()
+		turn := pairing
+		turn.ChatID, turn.EventID, turn.OwnerDM = ids[index], uuid.New(), index == 0
+		chat, err := store.GetChat(models.WithDiscordTurn(ctx, &turn), userID, turn.ChatID)
+		require.NoError(t, err)
+		return chat.DiscordTurn.SharedFacts
+	}
+	for _, visibility := range []models.MemoryVisibility{models.MemoryVisibilityRestricted, models.MemoryVisibilityPrivate, models.MemoryVisibilityPublic, models.MemoryVisibilityLocal} {
+		facts, err := store.DiscordMemories(ctx, &pairing, nil, 0)
+		require.NoError(t, err)
+		require.Len(t, facts, 1)
+		edit := models.DiscordMemoryEdit{ID: facts[0].ID, UpdatedAt: facts[0].UpdatedAt, Visibility: visibility}
+		if visibility == models.MemoryVisibilityRestricted {
+			edit.AllowedChatIDs = []uuid.UUID{ids[3]}
+			require.ErrorIs(t, store.SetDiscordMemoryAudience(ctx, &pairing, edit), ErrOwnerDMRejected)
+			edit.AllowedChatIDs = []uuid.UUID{ids[2]}
+		}
+		require.NoError(t, store.SetDiscordMemoryAudience(ctx, &pairing, edit))
+		require.ErrorIs(t, store.SetDiscordMemoryAudience(ctx, &pairing, edit), ErrOwnerDMRejected)
+		require.Equal(t, visibility != models.MemoryVisibilityLocal, len(load(0)) == 1)
+		require.Equal(t, visibility == models.MemoryVisibilityRestricted || visibility == models.MemoryVisibilityPublic, len(load(2)) == 1)
+		require.Empty(t, load(1))
+	}
 }

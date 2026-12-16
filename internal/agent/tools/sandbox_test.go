@@ -90,7 +90,7 @@ func TestMemoryAudienceDestinations(t *testing.T) {
 	// Use distinct WhatIff chat IDs for the owner's DM, a channel and its child thread.
 	// The fact originated in the thread. Only its parent channel has an explicit grant.
 	ownerDM, channel, thread := ordinaryChat(), uuid.New(), uuid.New()
-	ownerDM.OwnerDM = &models.VerifiedOwnerDM{UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID, ChatID: ownerDM.ID, EventID: uuid.New()}
+	ownerDM.DiscordTurn = &models.VerifiedDiscordTurn{OwnerDM: true, UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID, ChatID: ownerDM.ID, EventID: uuid.New()}
 	memory := chatMem("ride plans", thread)
 	memory.Audience = &models.MemoryAudience{
 		UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID,
@@ -122,7 +122,7 @@ func TestMemoryAudienceDestinations(t *testing.T) {
 
 	// A matching label or empty ID cannot establish that a conversation is the owner's DM.
 	memory.Audience.Visibility = models.MemoryVisibilityPrivate
-	ownerDM.OwnerDM = nil
+	ownerDM.DiscordTurn = nil
 	ownerDM.Name = "Your DMs"
 	require.False(t, memoryReadableBy(ownerDM, memory))
 	require.False(t, memoryReadableBy(&models.Chat{UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID}, memory))
