@@ -13393,6 +13393,8 @@ export interface paths {
          *     Requires the `messages:write` scope.
          *     The `mode` controls behavior:
          *     - `user`: persists user message and triggers normal async processing
+         *     - `owner_dm`: accepts a signed, text-only Discord DM for a server-paired sandbox.
+         *       Paired chats refuse all other webhook sends. Requires a fresh owner_dm_proof.
          *     - `assistant`: writes assistant message only (no inference)
          *     - `background`: triggers agent run without persisting a user message
          */
@@ -13448,7 +13450,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description The token does not have the `messages:write` scope */
+                /** @description Missing messages:write scope, rejected owner DM pairing or duplicate Discord event */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -19632,8 +19634,10 @@ export interface components {
             updated_at: string;
         };
         /** @enum {string} */
-        WebhookMessageMode: "user" | "assistant" | "background";
+        WebhookMessageMode: "user" | "owner_dm" | "assistant" | "background";
         WebhookChatMessageRequest: {
+            /** @description For owner_dm only. v1.<Unix seconds>.<Discord message ID>.<hex HMAC-SHA256> signed by the paired bridge. */
+            owner_dm_proof?: string;
             mode: components["schemas"]["WebhookMessageMode"];
             message: string;
             /**

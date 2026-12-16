@@ -1298,3 +1298,48 @@ func TestSetChatMessageLastError_CodeTravelsWithTheMessage(t *testing.T) {
 	require.Nil(t, got.LastErrorMessage)
 	require.Nil(t, got.LastErrorCode)
 }
+
+// Exercise the message insert and the later turn read separately. No saved
+// message or ordinary chat lookup can reproduce the original DM's authority.
+func TestOwnerDMEventAndDestination(t *testing.T) {
+	store, cleanup := newTestDatastore(t, createGeneratedTestSchema)
+	defer cleanup()
+	ctx := context.Background()
+	userID, personalityID := createCMTestUser(t, store), uuid.New()
+	createTestPersonality(t, store, personalityID, userID)
+	chatID := createCMTestChat(t, store, userID, createCMTestModel(t, store))
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetPersonalityID(personalityID).SetContextScope(entchat.ContextScopeSandbox).Exec(ctx))
+
+	binding := &models.VerifiedOwnerDM{UserID: userID, PersonalityID: personalityID, ChatID: chatID, EventID: uuid.New()}
+	request := models.ChatMessage{ChatID: chatID, Message: "one DM", OwnerDM: binding, Origin: models.MessageOriginUser}
+	created, err := store.CreateChatMessage(ctx, userID, request)
+	require.NoError(t, err)
+	require.Equal(t, binding.EventID, created.ID)
+	require.Nil(t, created.OwnerDM)
+	_, err = store.CreateChatMessage(ctx, userID, request)
+	require.ErrorIs(t, err, ErrOwnerDMRejected)
+
+	// Reopening the same thread by ID must not grant access, even with
+	// the same authenticated user and exactly the same personality.
+	private := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPrivate}
+	turn := models.WithOwnerDM(ctx, binding)
+	verified, err := store.GetChat(turn, userID, chatID)
+	require.NoError(t, err)
+	require.True(t, private.Allows(verified, chatID))
+	ordinary, err := store.GetChat(ctx, userID, chatID)
+	require.NoError(t, err)
+	require.False(t, private.Allows(ordinary, chatID))
+
+	// Changes during the queue wait must block recall and any subsequent send.
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetArchived(true).Exec(ctx))
+	_, err = store.GetChat(turn, userID, chatID)
+	require.ErrorIs(t, err, ErrOwnerDMRejected)
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetArchived(false).Exec(ctx))
+	fixture := discordFixture{ds: store, owner: userID, persona: personalityID, chat: chatID}
+	fixture.binding(t, fixture.bot(t).ID, "public")
+	_, err = store.GetChat(turn, userID, chatID)
+	require.ErrorIs(t, err, ErrOwnerDMRejected)
+	request.OwnerDM = &models.VerifiedOwnerDM{UserID: userID, PersonalityID: personalityID, ChatID: chatID, EventID: uuid.New()}
+	_, err = store.CreateChatMessage(ctx, userID, request)
+	require.ErrorIs(t, err, ErrOwnerDMRejected)
+}

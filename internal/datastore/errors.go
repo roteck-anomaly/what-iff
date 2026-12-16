@@ -47,6 +47,7 @@ var (
 
 	// Chat-related errors
 	ErrChatNotFound                            = errors.New("chat not found")
+	ErrOwnerDMRejected                         = errors.New("owner DM destination or event rejected")
 	ErrChatMessageNotFound                     = errors.New("chat message not found")
 	ErrGenerationExpressionPersonalityMismatch = errors.New("generation expression does not belong to this chat's personality")
 	ErrInvalidMessageOriginFilter              = errors.New("invalid message origin filter")

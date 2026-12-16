@@ -23,7 +23,9 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
 - **Audit trail:** `auditlog.go` appends rows to Ent `AuditLog` for admin model CRUD, quota bucket **consume** / lazy **refill**, account backup import, user account export/import, profile **memory ZIP** export/import, memory scope moves (`memory` / `scope_move`, ids and levels only, never content), and personality changes an agent made with the person's approval (`personality` / `agent_create`, `agent_update`: ids, field names and the approval's prompt id, never the prompt text; `personality_agent_audit.go`) (best-effort writes; failures only log).
   - Memory & embeddings: `memory.go` (CRUD, vector search, **`DeleteMemoriesBatch`** / **`PatchMemoriesBatch`** for bulk UI actions), ZIP export, and UUID-deduped import with embedding regeneration.
     `CreateMemory` and `SetMemoryAudience` can save an internal visibility rule for one owned personality, with exact chat IDs validated against both owner and personality for Restricted.
-    `toMemoryModel` restores the rule using the memory's owner ID and leaves the owner DM unverified.
+    `toMemoryModel` restores the rule using the memory's owner ID.
+    For a signed DM, `CreateChatMessage` uses the Discord event's deterministic UUID to reject duplicate inserts.
+    Both insertion and `GetChat` check the account, personality, active sandbox and absence of external relay bindings before a turn can read private notes.
     The first audience also enables persistent note verification for its personality.
     Further unlabelled saves from its conversations receive Chat scope and a Local audience.
     `CheckpointUserMessages` reads only eligible user text from the current chat window.

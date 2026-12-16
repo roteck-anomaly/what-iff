@@ -48,13 +48,34 @@ By area (`tags` in the spec):
 
 | Operation | Scope | Purpose |
 |---|---|---|
-| `POST /webhooks/chat/{chatId}/messages` | `messages:write` | Post a message (`user`, `assistant` or `background` mode) |
+| `POST /webhooks/chat/{chatId}/messages` | `messages:write` | Post a message (`user`, `owner_dm`, `assistant` or `background` mode) |
 | `GET /webhooks/chat` | `chat:read` | List threads; `personality_id` filters by persona |
 | `GET /webhooks/personality` | `chat:read` | List personas (id, name, cover) to choose a filter from |
 | `GET /webhooks/chat/{chatId}/messages` | `chat:read` | Read a thread, newest first, paged or by cursor |
 | `GET /webhooks/chat/{chatId}/summary` | `chat:read` | Read a thread's running summary and where it ends |
 | `GET /webhooks/chat/chat-message/{id}` | `chat:read` | Read one message |
 | `GET /webhooks/job/{id}` | `chat:read` | Poll a background job |
+
+### Verified owner DMs
+
+A self-hosted operator can trust a Discord bridge to attest to an incoming one-to-one DM. The bridge must check the logged-in bot, sender and DM channel against an independent pairing. Keep the bridge and its key private. Anyone with both the signing key and a write token for the account can act as that bridge.
+
+Set `WHATIFF_OWNER_DM_BINDINGS` to the path of a private JSON file readable by the API process. For Docker, mount the file read-only and use its container path. Use a nonempty array with one object per paired personality and one dedicated sandbox per object. Each object contains:
+
+- `user_id`, `thread_id`, `personality_id` as canonical WhatIff UUID strings.
+- `discord_user_id`, `discord_bot_id`, `discord_channel_id` as positive integers for the owner, bot user and direct conversation.
+- `signing_key` as 32 random bytes encoded in hex. Generate a separate key for each pairing, independent of all bearer tokens.
+
+With the variable unset, ordinary sends work as before and signed mode is unavailable. A configured file that cannot be read or parsed blocks webhook sends. The server rereads it on each send. Stop the bridge before unpairing because removing a thread from the file reopens ordinary webhook writes to it.
+
+Send a text-only `owner_dm` request with the usual write token, `message`, `client_timezone` and `owner_dm_proof`. Form the proof as `v1.<timestamp>.<message ID>.<signature>`. The signature is the hex HMAC-SHA256 of these UTF-8 fields joined by single line feeds, with no final separator:
+
+1. The literal `v1`, WhatIff user ID, thread ID and personality ID.
+2. Discord owner ID, bot user ID and DM channel ID.
+3. Unix time in seconds at send time and the Discord message ID, both in decimal.
+4. The time zone string and the trimmed message, preserving internal line breaks.
+
+The time must be within 60 seconds of the API clock. The database rejects another delivery of that event to the same thread while its message exists. The server refuses native relay destinations, archived threads, non-sandboxes, attachments, rituals and model or response overrides. A successful request starts one normal billable user turn. The pairing grants no additional webhook read scope and does not conceal stored messages from the account or its read tokens.
 
 ### Where new operations belong
 

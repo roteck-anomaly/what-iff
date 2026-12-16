@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -42,26 +43,35 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check the pairing before dispatch so assistant and background requests
+	// cannot bypass the signed-only rule for a reserved conversation.
+	binding, allowed := verifyOwnerDM(userID, chatID, req, time.Now().Unix())
+	if !allowed {
+		handlerutils.RespondWithError(w, h.logger, http.StatusForbidden, handlerutils.CodeNotSet, "Owner DM verification failed", nil)
+		return
+	}
+
 	ctx := r.Context()
 	if req.ClientTimezone != "" {
 		ctx = context.WithValue(ctx, middleware.ClientTimezoneKey, req.ClientTimezone)
 	}
 
 	switch req.Mode {
-	case models.WebhookMessageModeUser:
-		h.handleWebhookUserMode(w, ctx, req, chatID)
+	case models.WebhookMessageModeUser, models.WebhookMessageModeOwnerDM:
+		h.handleWebhookUserMode(w, ctx, req, chatID, binding)
 	case models.WebhookMessageModeAssistant:
 		h.handleWebhookAssistantMode(w, ctx, userID, req, chatID)
 	case models.WebhookMessageModeBackground:
 		h.handleWebhookBackgroundMode(w, ctx, req, chatID)
 	default:
-		handlerutils.RespondWithError(w, h.logger, http.StatusBadRequest, handlerutils.CodeNotSet, "mode must be one of: user, assistant, background", nil)
+		handlerutils.RespondWithError(w, h.logger, http.StatusBadRequest, handlerutils.CodeNotSet, "mode must be one of: user, owner_dm, assistant, background", nil)
 	}
 }
 
-func (h *Handler) handleWebhookUserMode(w http.ResponseWriter, ctx context.Context, req models.WebhookChatMessageRequest, chatID uuid.UUID) {
+func (h *Handler) handleWebhookUserMode(w http.ResponseWriter, ctx context.Context, req models.WebhookChatMessageRequest, chatID uuid.UUID, binding *models.VerifiedOwnerDM) {
 	ctx = metering.WithTurnSource(ctx, metering.TurnSourceWebhook)
 	response, err := h.agent.HandleUserMessage(ctx, models.ChatMessage{
+		OwnerDM:     binding,
 		ChatID:      chatID,
 		Message:     req.Message,
 		Origin:      models.MessageOriginUser,
@@ -70,6 +80,10 @@ func (h *Handler) handleWebhookUserMode(w http.ResponseWriter, ctx context.Conte
 		Rituals:     req.Rituals,
 	})
 	if err != nil {
+		if errors.Is(err, datastore.ErrOwnerDMRejected) {
+			handlerutils.RespondWithError(w, h.logger, http.StatusForbidden, handlerutils.CodeNotSet, "Owner DM verification failed", nil)
+			return
+		}
 		if errors.Is(err, datastore.ErrChatNotFound) {
 			handlerutils.RespondWithError(w, h.logger, http.StatusNotFound, handlerutils.CodeNotSet, "Chat not found", nil)
 			return
@@ -86,7 +100,7 @@ func (h *Handler) handleWebhookUserMode(w http.ResponseWriter, ctx context.Conte
 		ID:    response.ID,
 		JobID: &jobID,
 		Type:  response.Type,
-		Mode:  models.WebhookMessageModeUser,
+		Mode:  req.Mode,
 	})
 }
 

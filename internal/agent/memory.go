@@ -316,7 +316,7 @@ func (a *Agent) getMemories(ctx context.Context, userID uuid.UUID, chatID uuid.U
 
 		// Standard retrieval receives the destination as individual values. Use the
 		// exact account, chat, personality and sandbox scope that ran the search.
-		destination := &models.Chat{ID: chatID, UserID: userID, PersonalityID: personalityID, ContextScope: sandboxScope(sandboxed)}
+		destination := &models.Chat{ID: chatID, UserID: userID, PersonalityID: personalityID, ContextScope: sandboxScope(sandboxed), OwnerDM: models.OwnerDMFromContext(ctx)}
 		memories, liveMemories = prefetchedMemoryContext(destination, memories, dbMemories)
 	}
 

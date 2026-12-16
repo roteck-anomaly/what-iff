@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -238,4 +240,75 @@ func TestSendChatMessage_CrossUserChatNotFound(t *testing.T) {
 
 	h.SendChatMessage(rec, req)
 	require.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+// This fixed synthetic request was signed by the Python bridge. It exercises
+// UTF-8 and line breaks without reimplementing the signing algorithm in the test.
+func TestOwnerDMProof(t *testing.T) {
+	const timestamp = 1800000000
+	binding := ownerDMBinding{
+		UserID: uuid.MustParse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), ThreadID: uuid.MustParse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+		PersonalityID: uuid.MustParse("cccccccc-cccc-4ccc-8ccc-cccccccccccc"), DiscordUserID: 111, DiscordBotID: 222, DiscordChannelID: 333,
+		SigningKey: strings.Repeat("ab", 32),
+	}
+	request := models.WebhookChatMessageRequest{
+		Mode: models.WebhookMessageModeOwnerDM, Message: "First line\n你好!", ClientTimezone: "America/Indiana/Indianapolis",
+		OwnerDMProof: "v1.1800000000.444.a75bdae3d5117d440e78994e1e301046dd950afdeed26625ec6667075f78e43f",
+	}
+	path := t.TempDir() + "/pairings.json"
+	t.Setenv("WHATIFF_OWNER_DM_BINDINGS", path)
+	writePairings := func(pairings ...ownerDMBinding) {
+		contents, err := json.Marshal(pairings)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path, contents, 0600))
+	}
+	writePairings(binding)
+	verified, allowed := verifyOwnerDM(binding.UserID, binding.ThreadID, request, timestamp)
+	require.True(t, allowed)
+	require.NotNil(t, verified)
+	require.Equal(t, binding.PersonalityID, verified.PersonalityID)
+	require.NotEqual(t, uuid.Nil, verified.EventID)
+
+	// Every signed input is authoritative. Neither another destination nor
+	// unsigned model context can borrow the proof for this message.
+	denied := func(userID, chatID uuid.UUID, candidate models.WebhookChatMessageRequest, now int64) {
+		t.Helper()
+		result, ok := verifyOwnerDM(userID, chatID, candidate, now)
+		require.False(t, ok)
+		require.Nil(t, result)
+	}
+	denied(uuid.New(), binding.ThreadID, request, timestamp)
+	denied(binding.UserID, uuid.New(), request, timestamp)
+	denied(binding.UserID, binding.ThreadID, request, timestamp+61)
+	denied(binding.UserID, binding.ThreadID, request, timestamp-61)
+	changed := request
+	changed.Message += "!"
+	denied(binding.UserID, binding.ThreadID, changed, timestamp)
+	changed = request
+	changed.Rituals = []*models.Ritual{{}}
+	denied(binding.UserID, binding.ThreadID, changed, timestamp)
+	for _, mode := range []models.WebhookMessageMode{models.WebhookMessageModeUser, models.WebhookMessageModeAssistant, models.WebhookMessageModeBackground, models.WebhookMessageModeOwnerDM} {
+		denied(binding.UserID, binding.ThreadID, models.WebhookChatMessageRequest{Mode: mode}, timestamp)
+	}
+	for _, field := range []string{"owner", "bot", "channel", "personality", "key"} {
+		other := binding
+		switch field {
+		case "owner":
+			other.DiscordUserID++
+		case "bot":
+			other.DiscordBotID++
+		case "channel":
+			other.DiscordChannelID++
+		case "personality":
+			other.PersonalityID = uuid.New()
+		case "key":
+			other.SigningKey = strings.Repeat("cd", 32)
+		}
+		writePairings(other)
+		denied(binding.UserID, binding.ThreadID, request, timestamp)
+	}
+	writePairings(binding, binding)
+	denied(binding.UserID, binding.ThreadID, request, timestamp)
+	require.NoError(t, os.Remove(path))
+	denied(binding.UserID, binding.ThreadID, request, timestamp)
 }

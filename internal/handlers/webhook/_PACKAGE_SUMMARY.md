@@ -8,7 +8,9 @@ HTTP handlers for the **webhook surface**: static-token management for the signe
 
 - **Token management** (`tokens.go`): create, list and revoke webhook tokens under `/api/webhook-tokens`, authenticated as the account (session JWT).
   Creation takes the token's scopes and stores exactly those; omitting them gives `messages:write` only.
-- **Send** (`messages.go`): `POST /api/webhooks/chat/{chatId}/messages` in `user`, `assistant` or `background` mode.
+- **Send** (`messages.go`): `POST /api/webhooks/chat/{chatId}/messages` in `user`, `owner_dm`, `assistant` or `background` mode.
+  `owner_dm.go` checks the operator's pairing and a fresh HMAC over the account, destination and exact message before dispatch.
+  A paired thread refuses all other webhook sends, including background runs.
 - **Read** (`reads.go`, `read_params.go`): `GET /api/webhooks/chat`, `/personality`, `/chat/{chatId}/messages`, `/chat/{chatId}/summary`, `/chat/chat-message/{id}` and `/job/{id}`.
   `/summary` serves a thread's running summary and `window_start`, derived from the messages the scope already serves; remote sync copies it (ADR 0x033).
   Each mirrors a session-API read and calls the same datastore method, but returns an allow-listed shape.
@@ -45,7 +47,7 @@ HTTP handlers for the **webhook surface**: static-token management for the signe
 
 ## Testing
 
-- `messages_test.go` — the send routes across the three modes, including a chat owned by another user.
+- `messages_test.go` — ordinary send modes, cross-account denial and a signed owner DM fixture from the bridge.
 - `reads_test.go` — every read route through a real router with the scope middleware: token and scope enforcement, the allow-listed response shapes, cursor and page paths, malformed input, not-found behaviour, persona filtering, and the audit log.
   `reads_mock_test.go` holds the mock provider's read methods.
 - `tokens_test.go` — scope handling at token creation.

@@ -76,7 +76,8 @@
   `MemoryMergeEventFilters.OnlyChatID` limits merge history to folds of memories created in one chat.
 - **Memory audience:** `Memory.Audience` holds an optional internal `MemoryAudience` for a single account and personality.
   `MemoryVisibility` distinguishes private, restricted, local and public recall by WhatIff chat ID.
-  The owner DM ID must come from a verified binding, and a restricted grant names an exact destination.
+  Private access depends on a request-only `VerifiedOwnerDM` on the destination chat, while a restricted grant can also name an exact destination.
+  The pairing never comes from a memory row or chat JSON.
   The datastore restores the saved rule and the memory owner's ID while leaving the verified DM ID unset.
   `Memory.NoteReadableBy` requires all original facts to pass their current audience, pin and scope checks.
   `Chat.NoteMemoryIDs` carries the verified dependencies into the next checkpoint without copying the text.

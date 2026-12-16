@@ -655,6 +655,21 @@ func (d *Datastore) GetChat(ctx context.Context, userID, id uuid.UUID) (*models.
 	}
 
 	chatModel := toChatModel(entChat)
+	// The turn may have waited in a queue. Check the live destination again
+	// before reading even the first protected summary or scratchpad source.
+	if binding := models.OwnerDMFromContext(ctx); binding != nil && binding.ChatID == id {
+		if !binding.Matches(chatModel) || !chatModel.IsSandboxed() || entChat.Archived {
+			return nil, ErrOwnerDMRejected
+		}
+		external, err := d.IsExternalRelayChat(ctx, userID, id)
+		if err != nil {
+			return nil, err
+		}
+		if external {
+			return nil, ErrOwnerDMRejected
+		}
+		chatModel.OwnerDM = binding
+	}
 	if chatModel.MemoryPrivacy {
 		// A protected chat never falls back to the unverified legacy summary,
 		// including when its indexed copy is missing or was archived.

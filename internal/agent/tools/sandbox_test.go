@@ -90,10 +90,11 @@ func TestMemoryAudienceDestinations(t *testing.T) {
 	// Use distinct WhatIff chat IDs for the owner's DM, a channel and its child thread.
 	// The fact originated in the thread. Only its parent channel has an explicit grant.
 	ownerDM, channel, thread := ordinaryChat(), uuid.New(), uuid.New()
+	ownerDM.OwnerDM = &models.VerifiedOwnerDM{UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID, ChatID: ownerDM.ID, EventID: uuid.New()}
 	memory := chatMem("ride plans", thread)
 	memory.Audience = &models.MemoryAudience{
 		UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID,
-		OwnerDMChatID: ownerDM.ID, AllowedChatIDs: []uuid.UUID{channel},
+		AllowedChatIDs: []uuid.UUID{channel},
 	}
 
 	// Keep the same grant while changing the rule. Only Restricted may use it.
@@ -121,7 +122,7 @@ func TestMemoryAudienceDestinations(t *testing.T) {
 
 	// A matching label or empty ID cannot establish that a conversation is the owner's DM.
 	memory.Audience.Visibility = models.MemoryVisibilityPrivate
-	memory.Audience.OwnerDMChatID = uuid.Nil
+	ownerDM.OwnerDM = nil
 	ownerDM.Name = "Your DMs"
 	require.False(t, memoryReadableBy(ownerDM, memory))
 	require.False(t, memoryReadableBy(&models.Chat{UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID}, memory))
@@ -148,7 +149,7 @@ func TestRecallMemoryAudience(t *testing.T) {
 	channel, source := ordinaryChat(), uuid.New()
 	shared, private := chatMem("Sunday ride", source), chatMem("private bike plans", source)
 	shared.Audience = &models.MemoryAudience{UserID: channel.UserID, PersonalityID: channel.PersonalityID, Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{channel.ID}}
-	private.Audience = &models.MemoryAudience{UserID: channel.UserID, PersonalityID: channel.PersonalityID, Visibility: models.MemoryVisibilityPrivate, OwnerDMChatID: source}
+	private.Audience = &models.MemoryAudience{UserID: channel.UserID, PersonalityID: channel.PersonalityID, Visibility: models.MemoryVisibilityPrivate}
 	summary := &models.Memory{ID: uuid.New(), ChatID: source, Level: models.MemoryLevelSummary, Content: "private summary", Audience: private.Audience}
 	store := &fakeRecallStore{
 		relatedMemories:  []*models.Memory{private, shared},

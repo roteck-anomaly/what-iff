@@ -472,6 +472,10 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   metering implementation may be linked to enforce usage limits and record
   usage, while builds without one fall back to `metering.NoopMeter` (allow
   all, record nothing). See `internal/metering`.
+- **Owner DM turns** carry the verified destination on the original user message in memory.
+  `prepareChatContextOn` checks its event ID and passes the pairing to the chat load and standard recall through a scoped context.
+  The loaded chat carries the same binding for extended recall, tools, notes and replay.
+  Retries and later sends never inherit it from storage.
 - **Replayed memories and summaries** (`memory_replay_filter.go`, ADR 0x036) from carry-over, history and retries pass through `persistedMemoryFilter` before deduplication.
   `ActiveMemoriesForReplay` loads current permissions for the distinct IDs and `tools.ReadableMemories` applies the same visibility checks as fresh retrieval.
   Replay also respects current thread scope and personality pins, and requires a summary's chat handle to match its source row.

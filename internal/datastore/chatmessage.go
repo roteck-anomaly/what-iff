@@ -290,15 +290,23 @@ func (d *Datastore) CreateChatMessage(ctx context.Context, userID uuid.UUID, cha
 		}
 	}()
 
-	// Check if chat exists and belongs to the user
-	chatExists, err := tx.Chat.Query().
-		Where(
-			entchat.ID(chatMessage.ChatID),
-			entchat.HasOwnerWith(
-				user.ID(userID),
-			),
-		).
-		Exist(ctx)
+	// A signed DM must still belong to this account and the pinned personality.
+	// Refuse an archived, unsandboxed or externally relayed thread before saving any text.
+	destination := tx.Chat.Query().Where(entchat.ID(chatMessage.ChatID), entchat.HasOwnerWith(user.ID(userID)))
+	if binding := chatMessage.OwnerDM; binding != nil {
+		if binding.ChatID != chatMessage.ChatID || binding.UserID != userID || binding.EventID == uuid.Nil || chatMessage.Origin != models.MessageOriginUser {
+			return nil, rollbackWith(tx, d.logger, ErrOwnerDMRejected)
+		}
+		destination.Where(entchat.Archived(false), entchat.ContextScopeEQ(entchat.ContextScopeSandbox), entchat.HasPersonalityWith(personality.ID(binding.PersonalityID)))
+		external, err := externalRelayChat(ctx, tx.Client(), userID, chatMessage.ChatID)
+		if err != nil {
+			return nil, rollbackWith(tx, d.logger, err)
+		}
+		if external {
+			return nil, rollbackWith(tx, d.logger, ErrOwnerDMRejected)
+		}
+	}
+	chatExists, err := destination.Exist(ctx)
 
 	if err != nil {
 		d.logger.Error(i18n.T1("query.failed", "Entity", "chat message"), zap.Error(err))
@@ -322,6 +330,12 @@ func (d *Datastore) CreateChatMessage(ctx context.Context, userID uuid.UUID, cha
 		SetOrigin(chatmessage.Origin(chatMessage.Origin)).
 		SetChatID(chatMessage.ChatID).
 		SetTokens(chatMessage.Tokens)
+
+	// Reserve this Discord event atomically with its message. Ordinary sends
+	// still receive a fresh ID from Ent, regardless of any ID in the request.
+	if chatMessage.OwnerDM != nil {
+		create.SetID(chatMessage.OwnerDM.EventID)
+	}
 
 	if chatMessage.Origin == models.MessageOriginAssistant {
 		create.SetReadStatus(chatmessage.ReadStatusUnread)
@@ -393,6 +407,9 @@ func (d *Datastore) CreateChatMessage(ctx context.Context, userID uuid.UUID, cha
 
 	entChatMessage, err := create.Save(ctx)
 	if err != nil {
+		if chatMessage.OwnerDM != nil && ent.IsConstraintError(err) {
+			return nil, rollbackWith(tx, d.logger, ErrOwnerDMRejected)
+		}
 		d.logger.Error(i18n.T1("create.failed", "Entity", "chat message"), zap.Error(err))
 		if rerr := tx.Rollback(); rerr != nil {
 			d.logger.Error(i18n.T("tx.rollback_failed"), zap.Error(rerr))

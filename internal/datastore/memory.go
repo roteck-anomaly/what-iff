@@ -102,7 +102,7 @@ func toMemoryModel(e *ent.Memory) *models.Memory {
 	}
 	// Only an unlabelled row keeps the original scope-only behavior. Preserve even an
 	// unknown visibility so Find Context can refuse it instead of treating it as absent.
-	// The owner comes from the row. A fresh DM verification must supply OwnerDMChatID.
+	// The owner comes from the row. Only the receiving turn can establish owner DM access.
 	memoryModel.RequiresSources = e.SummarySources != nil
 	if e.Audience != nil {
 		memoryModel.Audience = &models.MemoryAudience{

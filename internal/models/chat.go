@@ -1,13 +1,41 @@
 package models
 
 import (
+	"context"
 	"time"
 
 	"github.com/google/uuid"
 )
 
+// VerifiedOwnerDM contains only the destination and the unique event key.
+// Copying a chat to another account, personality or thread cannot transfer access.
+type VerifiedOwnerDM struct {
+	UserID, ChatID, PersonalityID, EventID uuid.UUID
+}
+
+// Matches ties the proof to the destination even when a tool copies a chat.
+func (binding *VerifiedOwnerDM) Matches(chat *Chat) bool {
+	return binding != nil && binding.EventID != uuid.Nil && binding.ChatID == chat.ID &&
+		binding.UserID == chat.UserID && binding.PersonalityID == chat.PersonalityID
+}
+
+type ownerDMKey struct{}
+
+// WithOwnerDM limits the proof to the part of the turn loading the chat and recall.
+func WithOwnerDM(ctx context.Context, binding *VerifiedOwnerDM) context.Context {
+	return context.WithValue(ctx, ownerDMKey{}, binding)
+}
+
+// OwnerDMFromContext returns nil for ordinary chat reads and unrelated jobs.
+func OwnerDMFromContext(ctx context.Context) *VerifiedOwnerDM {
+	binding, _ := ctx.Value(ownerDMKey{}).(*VerifiedOwnerDM)
+	return binding
+}
+
 // Chat represents a named chat session that allows users to maintain specific contexts for particular tasks
 type Chat struct {
+	// This turn's verified destination accompanies memory and note checks, never chat JSON.
+	OwnerDM *VerifiedOwnerDM `json:"-"`
 	// MemoryPrivacy requires verified source memories before using a shared note.
 	MemoryPrivacy bool `json:"-"`
 	// Keep only the IDs behind notes that passed the current read check. The

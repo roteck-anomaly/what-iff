@@ -31,11 +31,9 @@ const (
 // IDs refer to WhatIff chats. A Discord channel and a thread inside it need distinct chat IDs
 // to be independently selectable. Names and message text never confer access.
 type MemoryAudience struct {
-	Visibility    MemoryVisibility
-	UserID        uuid.UUID
-	PersonalityID uuid.UUID
-	// OwnerDMChatID must come from a verified, exclusive owner DM binding. Zero grants no DM access.
-	OwnerDMChatID  uuid.UUID
+	Visibility     MemoryVisibility
+	UserID         uuid.UUID
+	PersonalityID  uuid.UUID
 	AllowedChatIDs []uuid.UUID
 }
 
@@ -56,9 +54,9 @@ func (audience *MemoryAudience) Allows(chat *Chat, sourceChatID uuid.UUID) bool 
 	// after a change, and a channel grant cannot implicitly include its child threads.
 	switch audience.Visibility {
 	case MemoryVisibilityPrivate:
-		return chat.ID == audience.OwnerDMChatID
+		return chat.OwnerDM.Matches(chat)
 	case MemoryVisibilityRestricted:
-		return chat.ID == audience.OwnerDMChatID || slices.Contains(audience.AllowedChatIDs, chat.ID)
+		return chat.OwnerDM.Matches(chat) || slices.Contains(audience.AllowedChatIDs, chat.ID)
 	case MemoryVisibilityLocal:
 		return chat.ID == sourceChatID
 	case MemoryVisibilityPublic:

@@ -791,6 +791,7 @@ func (a *Agent) HandleUserMessage(ctx context.Context, request models.ChatMessag
 	}
 	// Request-only, never stored: carried to the turn in memory (nil on an ordinary send).
 	chatMessage.TurnOptions = request.TurnOptions
+	chatMessage.OwnerDM = request.OwnerDM
 	chatMessage.ModerationChecked = moderateTurnText != nil
 
 	// Create a job for asynchronous processing
@@ -2636,7 +2637,14 @@ func (a *Agent) prepareChatContext(ctx context.Context, userID uuid.UUID, chatMe
 // turned off or gone, is never checked for it.
 func (a *Agent) prepareChatContextOn(ctx context.Context, userID uuid.UUID, chatMessage *models.ChatMessage, memoryProgress *memoryLoadProgress, model *models.Model) (*chatContext, error) {
 	defer a.timeTurnStage(ctx, turnStagePrepareContext)()
-	// Get parent chat
+	// Only this saved event can introduce the pairing. Scope it to this load
+	// so later retries and independent jobs cannot inherit a previous DM.
+	if binding := chatMessage.OwnerDM; binding != nil {
+		if binding.EventID != chatMessage.ID {
+			return nil, datastore.ErrOwnerDMRejected
+		}
+		ctx = models.WithOwnerDM(ctx, binding)
+	}
 	parentChat, err := a.ds.GetChat(ctx, userID, chatMessage.ChatID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get chat: %w", err)

@@ -102,7 +102,13 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   An audience can narrow existing access within the same account and personality, and a grant for a fact does not include the source messages in an origin lookup.
   The nullable `memories.audience` JSON column stores the visibility, personality ID and exact selected WhatIff chat IDs for a restricted memory.
   An unlabelled row keeps its existing scope rules.
-  The datastore derives ownership from the memory row and leaves the owner DM ID unset until a verified binding is available.
+  The datastore derives ownership from the memory row.
+  Owner DM access comes only from a signed webhook turn for a paired sandbox.
+  The bridge checks the actual Discord sender, bot and DM channel and authenticates the event to the server with a separate per-pairing key.
+  The server verifies the signature against operator configuration and checks the destination before saving and again before loading notes.
+  A deterministic message ID prevents duplicate delivery while the message exists.
+  A normal send, history read or retry cannot reconstruct the pairing from a thread ID.
+  See [the webhook pairing contract](integrations.md#verified-owner-dms).
   These settings are internal only.
   Saved memory and summary snippets from earlier messages are checked again against their active source rows before each reply.
   A missing source ID or failed permission lookup leaves the snippet out.
@@ -125,7 +131,7 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   The datastore rechecks the existing members before writing and returns the committed IDs for note verification.
   When an account has a protected personality, the owner can still inspect merge history but bots cannot search its unverified historical text.
   Existing messages remain in the database.
-  Owner DM verification, exports and imports still need work before live privacy controls can be enabled.
+  Exports and imports still need work before live privacy controls can be enabled.
 - **Sandboxed threads:** `Chat.context_scope` (`account`, the default, or `sandbox`; `models.ContextScope`, a string so later scopes can be added without a schema or API change) makes a thread a sandbox that cannot read anything outside itself and has a locked-down tool set.
   A thread is sandboxed when it is created (`POST /chat` with `context_scope: sandbox`, or a plugin creating one); it can leave the sandbox later but never enter one, since a thread that has read the account would carry what it read into the sandbox.
   A new sandbox starts with no MCP connectors and with every tool that is not `SandboxAllowed` (web search, page fetching, image generation, sub-agents, jobs, gallery sorting, plus any a build registers with `models.RegisterSandboxDefaultDisabledTool`) in its `disabled_tools`; the owner can tick the `SandboxDefaultOff` ones back on, while the `SandboxNever` ones (jobs, gallery sorting) are refused whatever the list says, and a catalog tool that declares no `SandboxPolicy` is never offered in a sandbox.

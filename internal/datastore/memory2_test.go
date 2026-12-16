@@ -481,10 +481,10 @@ func TestMemoryAudienceStorage(t *testing.T) {
 		require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetPersonalityID(personalityID).Exec(ctx))
 	}
 
-	// Reload through the regular owner lookup. A runtime DM binding must disappear
-	// while both explicitly selected conversations survive the database round trip.
+	// Only explicitly selected conversations survive the database round trip.
+	// The source thread cannot grant itself owner DM access through the stored rule.
 	audience := models.MemoryAudience{
-		UserID: userID, PersonalityID: personalityID, OwnerDMChatID: sourceID,
+		UserID: userID, PersonalityID: personalityID,
 		Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{channelID, threadID},
 	}
 	created, err := store.CreateMemory(ctx, userID, models.Memory{
@@ -493,9 +493,8 @@ func TestMemoryAudienceStorage(t *testing.T) {
 	require.NoError(t, err)
 	loaded, err := store.GetMemory(ctx, userID, created.ID)
 	require.NoError(t, err)
-	expected := audience
-	expected.OwnerDMChatID = uuid.Nil
-	require.Equal(t, &expected, loaded.Audience)
+	require.Equal(t, &audience, loaded.Audience)
+	require.False(t, loaded.Audience.Allows(&models.Chat{ID: sourceID, UserID: userID, PersonalityID: personalityID}, sourceID))
 	require.Equal(t, sourceID, loaded.ChatID)
 
 	// Changing visibility replaces all prior grants. Leave the stale selections in
@@ -505,7 +504,7 @@ func TestMemoryAudienceStorage(t *testing.T) {
 		require.NoError(t, store.SetMemoryAudience(ctx, userID, created.ID, audience))
 		loaded, err = store.GetMemory(ctx, userID, created.ID)
 		require.NoError(t, err)
-		expected.Visibility = visibility
+		expected := audience
 		expected.AllowedChatIDs = nil
 		require.Equal(t, &expected, loaded.Audience)
 		require.Equal(t, 0.73, loaded.Confidence)

@@ -11,12 +11,15 @@ type WebhookMessageMode string
 
 const (
 	WebhookMessageModeUser       WebhookMessageMode = "user"
+	WebhookMessageModeOwnerDM    WebhookMessageMode = "owner_dm"
 	WebhookMessageModeAssistant  WebhookMessageMode = "assistant"
 	WebhookMessageModeBackground WebhookMessageMode = "background"
 )
 
 // WebhookChatMessageRequest is the payload for webhook-triggered chat messages.
 type WebhookChatMessageRequest struct {
+	// OwnerDMProof is authenticated before the agent sees the request. Never store it on a message.
+	OwnerDMProof   string             `json:"owner_dm_proof,omitempty"`
 	Mode           WebhookMessageMode `json:"mode"`
 	Message        string             `json:"message"`
 	ModelID        *uuid.UUID         `json:"model_id,omitempty"`

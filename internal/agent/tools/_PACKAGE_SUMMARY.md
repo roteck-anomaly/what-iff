@@ -148,7 +148,7 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
 
 ## Testing
 
-- `sandbox_test.go` covers the four memory audiences, exact destination matches, sandbox precedence and filtering before investigation and source lookups.
+- `sandbox_test.go` covers the four memory audiences, turn-specific owner DM access, exact destination matches, sandbox precedence and filtering before investigation and source lookups.
 - `catalog_human_description_test.go` — every built-in user-toggleable catalog entry has non-empty human-facing copy distinct from its agent-facing prompt; runtime/external definitions may omit it and rely on the API fallback contract.
 - `list_test.go` — unified list kinds (filters, scopes, empty-conversation / terminal-job omission, origin and tree view).
 - `agent_files_test.go`, `agent_files_patch_test.go`, `entity_test.go` — agent files (ownership, user files read-only, retries, paging, heading search, sandbox refusal), diff application, and the entity tools, against in-memory fakes.

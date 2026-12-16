@@ -72,14 +72,17 @@ curl -s -X POST "$WHATIFF_API/webhooks/chat/$CHAT_ID/messages" \
 
 `mode` says what you want to happen:
 
-<!-- table: The three message modes, what each does, and what comes back. -->
+<!-- table: The four message modes, what each does, and what comes back. -->
 | Mode | What it does | Response |
 | --- | --- | --- |
 | `user` | Posts your message as you, and your personality replies. | `202 Accepted`, with a `job_id` to follow |
+| `owner_dm` | Posts a signed Discord DM to a paired sandbox on a self-hosted server. | `202 Accepted`, with a `job_id` |
 | `background` | Asks your personality to do something without adding your instruction to the thread. Optionally add `"model_id": "<id>"` to use a different model for this run. | `202 Accepted`, with a `job_id` |
 | `assistant` | Adds a message to the thread as the assistant. Nothing is run. Handy for notes and alerts. | `201 Created` |
 
 You can also send `"client_timezone": "Europe/London"` so the personality sees times in your timezone.
+
+Use `owner_dm` only with a Discord bridge paired by your server operator. The bridge signs each message. A paired thread rejects other webhook sends. Anyone with **Read threads** can still read its messages. A sandbox still limits recall to its own conversation.
 
 A `user` message answers like this:
 
@@ -95,7 +98,7 @@ A `user` message answers like this:
 `id` is your message's ID. `job_id` is the reply being written. Replies take a few seconds, so the call returns right away and you follow the job.
 
 <!-- slot: cost -->
-> **What it costs.** A `user` or `background` message runs your personality, so your model provider bills it like any other reply. An `assistant` message runs no model, so it costs nothing.
+> **What it costs.** A `user`, `owner_dm` or `background` message runs your personality, so your model provider bills it like any other reply. An `assistant` message runs no model, so it costs nothing.
 <!-- /slot -->
 
 ## 4. Get the Reply
@@ -259,7 +262,7 @@ Read `message` for the explanation and `code` for something to branch on (`error
 | --- | --- |
 | `400` | Something in the request is wrong: a malformed ID, `limit=0`, an unknown `origin`, a date that isn't RFC 3339, a bad `cursor`, or a missing `message`. The message says which. Filters are never silently ignored. |
 | `401` | No token, a malformed `Authorization` header, or a token that is wrong or revoked. |
-| `403` | The token is valid but isn't allowed to do this. The error message names the missing permission: `chat:read` is **Read threads** and `messages:write` is **Post messages**. Create a token that has it. |
+| `403` | For an owner DM verification error, check the pairing, clock and whether the message already arrived. For a missing permission, `chat:read` is **Read threads** and `messages:write` is **Post messages**. Create a token that has it. |
 | `404` | The thread, message, or job doesn't exist **or isn't yours**. WhatIff answers both the same way on purpose. |
 | `500` | Something went wrong on our side. Try again shortly. |
 
