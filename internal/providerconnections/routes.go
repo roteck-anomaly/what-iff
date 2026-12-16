@@ -525,6 +525,24 @@ func withKnownCapabilities(preset Preset, flavor Flavor, listed []ListedModel) [
 				}
 			}
 		}
+		// ----[ Google image input ]----\
+		// Google's compatible endpoint can return a resource name. Strip the
+		// prefix only for this lookup so requests still use the provider's ID.
+		if preset.Builtin && preset.ID == string(models.ModelProviderGoogle) && listed[i].VisionSupport == nil {
+			modelName := strings.TrimPrefix(listed[i].ID, "models/")
+			// These Gemini models accept images but are absent from the deployment
+			// catalog. Keep unknown models (including audio models) unconfirmed.
+			switch modelName {
+			case "gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon":
+				listed[i].VisionSupport = &yes
+			default:
+				if known := models.CatalogModel(modelName); known != nil && known.Provider == models.ModelProviderGoogle {
+					vision := known.VisionSupport
+					listed[i].VisionSupport = &vision
+				}
+			}
+		}
+		// ------- /
 		if flavor == FlavorAnthropic && listed[i].ToolSupport == nil {
 			listed[i].ToolSupport = &yes
 		}

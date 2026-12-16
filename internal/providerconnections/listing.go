@@ -58,8 +58,8 @@ type ListedModel struct {
 }
 
 // reportedCapabilities is the part of an OpenAI-compatible model entry that
-// some providers add beyond the id: OpenRouter's name, supported parameters and
-// input modalities.
+// some providers add beyond the id. OpenRouter lists the accepted input types,
+// while Venice reports image input under the model's capabilities.
 type reportedCapabilities struct {
 	MaxOutputTokens     int `json:"max_output_tokens"`
 	MaxCompletionTokens int `json:"max_completion_tokens"`
@@ -71,6 +71,13 @@ type reportedCapabilities struct {
 	Architecture        struct {
 		InputModalities []string `json:"input_modalities"`
 	} `json:"architecture"`
+	// An omitted flag leaves the Images choice unknown. A provider can also
+	// explicitly report false, which must survive the catalog lookup.
+	ModelSpec struct {
+		Capabilities struct {
+			SupportsVision *bool `json:"supportsVision"`
+		} `json:"capabilities"`
+	} `json:"model_spec"`
 }
 
 // listedFromOpenAI reads one OpenAI-compatible model entry, with whatever
@@ -97,6 +104,9 @@ func listedFromOpenAI(id, raw string) ListedModel {
 	if extra.Architecture.InputModalities != nil {
 		vision := slices.Contains(extra.Architecture.InputModalities, "image")
 		m.VisionSupport = &vision
+	} else {
+		// Prefer an explicit list of input types when a server sends both formats.
+		m.VisionSupport = extra.ModelSpec.Capabilities.SupportsVision
 	}
 	return m
 }

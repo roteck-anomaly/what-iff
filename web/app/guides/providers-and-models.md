@@ -64,7 +64,7 @@ Select **Models** on a connection to choose which of its models you can use.
 
 - **Find one.** Search, or filter by **Enabled**, **Tools**, **Images**, or **Voice & dictation**.
 - **Rename it.** Select the pencil on an enabled model to give it a name you'll recognize.
-- **Check Tools and Images.** These say whether a model can use tools and see pictures. WhatIff fills them in when the provider reports them. A question mark means it didn't, so turn on what your model supports. A model offered tools it can't use fails its replies, and one without **Images** is only sent text.
+- **Check Tools and Images.** These say whether a model can use tools and see pictures. WhatIff fills them in from the provider's listing and known model capabilities. A question mark means WhatIff couldn't tell. Enabled models keep your saved choices. If a model you already enabled can read pictures, turn on **Images** and select **Save**. A model offered tools it can't use fails its replies, and one without **Images** is only sent text.
 - **Change your default.** Your default model can't be turned off. Select **Change default**, or set **Default model** on the **Profile** tab first.
 
 Some servers don't list their speech models. If you see **Add a voice or dictation model by id**, open it and enter the id your server uses.

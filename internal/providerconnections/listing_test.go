@@ -419,6 +419,23 @@ func TestListedFromOpenAI_ReadsReportedCapabilities(t *testing.T) {
 	require.Empty(t, m.DisplayName)
 }
 
+// Venice reports image input separately from image generation. Preserve an
+// explicit false and leave a missing flag for the account to confirm.
+func TestListedFromOpenAI_VeniceImageInput(t *testing.T) {
+	model := listedFromOpenAI("claude-haiku-5-5", `{"model_spec":{"capabilities":{"supportsVision":true}}}`)
+	require.True(t, *model.VisionSupport)
+	require.Nil(t, model.ToolSupport)
+
+	model = listedFromOpenAI("text-only", `{"model_spec":{"capabilities":{"supportsVision":false}}}`)
+	require.False(t, *model.VisionSupport)
+	model = listedFromOpenAI("unknown", `{"model_spec":{"capabilities":{}}}`)
+	require.Nil(t, model.VisionSupport)
+
+	// The explicit input list remains authoritative on compatible servers.
+	model = listedFromOpenAI("both", `{"architecture":{"input_modalities":["text"]},"model_spec":{"capabilities":{"supportsVision":true}}}`)
+	require.False(t, *model.VisionSupport)
+}
+
 func TestWithKnownCapabilities(t *testing.T) {
 	no := false
 	anthropic := Preset{ID: "anthropic"}
@@ -450,6 +467,28 @@ func TestWithKnownCapabilities_FromTheBuiltInModels(t *testing.T) {
 	openrouter := Preset{ID: PresetOpenRouter}
 	got = withKnownCapabilities(openrouter, FlavorOpenAI, []ListedModel{{ID: "gpt-5.1"}})
 	require.Nil(t, got[0].ToolSupport, "only for the provider's own connection")
+}
+
+// Google lists the same model under a bare name or a resource name. Both
+// forms should get the same image setting without rewriting the request ID.
+func TestWithKnownCapabilities_GoogleImageInput(t *testing.T) {
+	google := Preset{ID: "google", Builtin: true}
+	for _, modelName := range []string{"gemini-4-argon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash"} {
+		for _, modelID := range []string{modelName, "models/" + modelName} {
+			listed := withKnownCapabilities(google, FlavorOpenAI, []ListedModel{{ID: modelID}})
+			require.Equal(t, modelID, listed[0].ID)
+			require.True(t, *listed[0].VisionSupport, modelID)
+		}
+	}
+
+	// No inference for an explicit refusal, an unknown model or a matching
+	// name on another provider's connection.
+	disabled := false
+	listed := withKnownCapabilities(google, FlavorOpenAI, []ListedModel{{ID: "models/gemini-4-argon", VisionSupport: &disabled}, {ID: "models/gemini-4-unknown"}})
+	require.False(t, *listed[0].VisionSupport)
+	require.Nil(t, listed[1].VisionSupport)
+	listed = withKnownCapabilities(Preset{ID: PresetCustom}, FlavorOpenAI, []ListedModel{{ID: "models/gemini-4-argon"}})
+	require.Nil(t, listed[0].VisionSupport)
 }
 
 // OpenAI's listing includes models that can't chat; they are not offered.
