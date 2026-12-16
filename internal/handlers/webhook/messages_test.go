@@ -517,6 +517,24 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event.GuildID, event.ChannelID = 44, 55
 	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
 	require.Equal(t, 3, calls)
+	// A credential change must reach the configured handler only on a
+	// valid signed owner request, never from a guild or through a menu read.
+	event.Action, event.EnableModels = "remove_provider", nil
+	event.ProviderChange = json.RawMessage(`{"current_password":"test"}`)
+	handler.ManageProviders = func(w http.ResponseWriter, r *http.Request, userID uuid.UUID, action string, connectionID uuid.UUID, details json.RawMessage) {
+		require.Equal(t, testOwner, userID)
+		require.Equal(t, "remove_provider", action)
+		require.Equal(t, event.ConnectionID, connectionID)
+		require.JSONEq(t, string(event.ProviderChange), string(details))
+		w.WriteHeader(http.StatusNoContent)
+	}
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
+	event.GuildID, event.ChannelID = 0, 33
+	require.Equal(t, 403, post(readScopes, binding.ThreadID, binding.ThreadID, event, false))
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, true))
+	require.Equal(t, 204, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.Action, event.ConnectionID = "provider_settings", uuid.Nil
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	_, allowed := verifyOwnerDM(testOwner, channel, models.WebhookChatMessageRequest{Mode: models.WebhookMessageModeUser}, time.Now().Unix())
 	require.False(t, allowed)
 }

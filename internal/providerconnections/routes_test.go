@@ -441,6 +441,71 @@ func addLocal(t *testing.T, f fixture) Connection {
 	})).Connection
 }
 
+// Exercise the signed panel's provider operations with an isolated account,
+// the web editor's password checker and an HTTP server on this machine.
+func TestManageProviders(t *testing.T) {
+	fixture := newFixture(t)
+	panel := func(userID uuid.UUID, action string, connectionID uuid.UUID, change map[string]string) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(change)
+		require.NoError(t, err)
+		response := httptest.NewRecorder()
+		fixture.handler.ManageProviders(response, httptest.NewRequest(http.MethodPost, "/", nil), userID, action, connectionID, body)
+		require.NotContains(t, response.Body.String(), aliceOpenAI)
+		require.NotContains(t, response.Body.String(), "replacement-key")
+		require.NotContains(t, response.Body.String(), "current_password")
+		return response
+	}
+	// A wrong password must not attempt a provider request or save a key.
+	create := map[string]string{"preset": "openai", "key": aliceOpenAI, "current_password": "wrong"}
+	require.Equal(t, http.StatusForbidden, panel(fixture.alice, "add_provider", uuid.Nil, create).Code)
+	require.Empty(t, fixture.store.client.ProviderConnection.Query().AllX(context.Background()))
+	create["current_password"] = "right"
+	require.JSONEq(t, `{"saved":true}`, panel(fixture.alice, "add_provider", uuid.Nil, create).Body.String())
+	connection := fixture.store.client.ProviderConnection.Query().OnlyX(context.Background())
+	require.Equal(t, "sealed:"+aliceOpenAI, connection.Key)
+	type menu struct {
+		Providers []struct {
+			Hint     string   `json:"hint"`
+			Revision string   `json:"revision"`
+			ModelIDs []string `json:"model_ids"`
+		} `json:"providers"`
+	}
+	read := decode[menu](t, panel(fixture.alice, "provider_settings", uuid.Nil, nil))
+	require.Len(t, read.Providers, 1)
+	require.Equal(t, "1234", read.Providers[0].Hint)
+	require.Empty(t, decode[menu](t, panel(fixture.bob, "provider_settings", uuid.Nil, nil)).Providers)
+
+	// Replacing a key cannot also redirect the connection. A stale preview
+	// cannot remove a provider after its model set has changed.
+	replace := map[string]string{"revision": read.Providers[0].Revision, "key": "replacement-key", "current_password": "wrong", "base_url": "https://ignored.invalid"}
+	require.Equal(t, http.StatusNotFound, panel(fixture.bob, "replace_provider_key", connection.ID, replace).Code)
+	require.Equal(t, http.StatusForbidden, panel(fixture.alice, "replace_provider_key", connection.ID, replace).Code)
+	replace["current_password"] = "right"
+	require.Equal(t, http.StatusOK, panel(fixture.alice, "replace_provider_key", connection.ID, replace).Code)
+	updated := fixture.store.client.ProviderConnection.GetX(context.Background(), connection.ID)
+	require.Equal(t, "sealed:replacement-key", updated.Key)
+	require.Empty(t, updated.BaseURL)
+	read = decode[menu](t, panel(fixture.alice, "provider_settings", uuid.Nil, nil))
+	remove := map[string]string{"revision": read.Providers[0].Revision, "current_password": "wrong"}
+	require.Equal(t, http.StatusForbidden, panel(fixture.alice, "remove_provider", connection.ID, remove).Code)
+	require.Equal(t, http.StatusOK, fixture.enableModels(t, fixture.alice, connection.ID, ModelChoice{ID: "alpha", Enabled: true}).Code)
+	remove["current_password"] = "right"
+	require.Equal(t, http.StatusConflict, panel(fixture.alice, "remove_provider", connection.ID, remove).Code)
+	read = decode[menu](t, panel(fixture.alice, "provider_settings", uuid.Nil, nil))
+	require.Len(t, read.Providers[0].ModelIDs, 1)
+	remove["revision"] = read.Providers[0].Revision
+	require.Equal(t, http.StatusNoContent, panel(fixture.alice, "remove_provider", connection.ID, remove).Code)
+	require.Empty(t, fixture.store.client.ProviderConnection.Query().AllX(context.Background()))
+
+	// A custom connection uses the selected protocol and a provider URL
+	// supplied by the owner. The panel receives only its origin.
+	address, _ := localServer(t)
+	create = map[string]string{"name": "Custom test", "flavor": "openai", "preset": PresetCustom, "base_url": address, "key": aliceOpenAI, "current_password": "right"}
+	require.Equal(t, http.StatusOK, panel(fixture.alice, "add_provider", uuid.Nil, create).Code)
+	require.NotContains(t, panel(fixture.alice, "provider_settings", uuid.Nil, nil).Body.String(), address)
+}
+
 // The paired panel sees names and capabilities only. Exercise the real
 // provider listing and store against a local server and an isolated account.
 func TestManageChatModels(t *testing.T) {

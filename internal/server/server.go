@@ -540,6 +540,7 @@ func (s *Server) setupRoutes() {
 	)
 	// The signed panel must respect the same deployment policy as the web picker.
 	if mountAccountKeyRoutes(authRouter, keyResolver, accountKeys, connectionsHandler) {
+		webhookHandler.ManageProviders = connectionsHandler.ManageProviders
 		webhookHandler.ManageChatModels = connectionsHandler.ManageChatModels
 	}
 	provideraccess.NewHandler(keyResolver, s.logger).RegisterRoutes(authRouter)

@@ -26,6 +26,7 @@ const discordOutputLimit = 32768
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
+	ProviderChange      json.RawMessage              `json:"provider_change,omitempty"`
 	ConnectionID        uuid.UUID                    `json:"connection_id,omitempty"`
 	EnableModels        []string                     `json:"enable_models,omitempty"`
 	DisableModels       []uuid.UUID                  `json:"disable_models,omitempty"`
@@ -255,6 +256,16 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, row)
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"facts": rows, "threads": paired})
+	case "provider_settings", "add_provider", "replace_provider_key", "remove_provider":
+		// Restrict writes to explicit operator actions on the paired owner
+		// route. No key or password is interpreted as message text.
+		existing := request.Action == "replace_provider_key" || request.Action == "remove_provider"
+		if h.ManageProviders == nil || existing != (request.ConnectionID != uuid.Nil) ||
+			(request.Action == "provider_settings") != (len(request.ProviderChange) == 0) {
+			deny()
+			return
+		}
+		h.ManageProviders(w, r, userID, request.Action, request.ConnectionID, request.ProviderChange)
 	case "providers", "provider_models", "save_provider_models":
 		// This branch runs only after the exact signed owner sandbox and both
 		// webhook scopes have passed. Reading cannot carry a hidden write.

@@ -67,7 +67,7 @@ Select **Models** on a connection to choose which of its models you can use.
 - **Check Tools and Images.** These say whether a model can use tools and see pictures. WhatIff fills them in from the provider's listing and known model capabilities. A question mark means WhatIff couldn't tell. Enabled models keep your saved choices. If a model you already enabled can read pictures, turn on **Images** and select **Save**. A model offered tools it can't use fails its replies, and one without **Images** is only sent text.
 - **Change your default.** Your default model can't be turned off. Select **Change default**, or set **Default model** on the **Profile** tab first.
 
-If you use a paired WhyNott panel, open **WhatIff → Manage Models** there to enable or disable chat models on an existing connection. Those choices apply to your whole WhatIff account. Add providers and change keys here in WhatIff.
+If you use a paired WhyNott panel, open **WhatIff → Manage Models** there to enable or disable chat models on an existing connection. Those choices apply to your whole WhatIff account. Use **WhatIff → Manage Providers** in that panel to add a connection, check it, replace its key or remove it. Each change requires your self-hosted WhatIff password. Removing a connection removes its models for the whole account.
 
 Some servers don't list their speech models. If you see **Add a voice or dictation model by id**, open it and enter the id your server uses.
 

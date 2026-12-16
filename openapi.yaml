@@ -8702,6 +8702,9 @@ paths:
         Use provider_models with connection_id to read chat choices and save_provider_models
         to enable provider IDs or disable account model UUIDs in one transaction.
         Only deployments where accounts supply keys expose these operations.
+        provider_settings lists provider names, origins, key hints, model IDs, revisions and presets.
+        add_provider, replace_provider_key and remove_provider require current_password in provider_change.
+        Replacement and removal also require connection_id and the revision shown in the menu.
         Each entry includes reasoning_efforts and service_tiers (string arrays, empty when unavailable)
         and output_token_limits (integer array of presets), min_output_tokens and max_output_tokens
         (inclusive custom range) and provider_output_limit (reported maximum or null if unknown).
@@ -8721,8 +8724,20 @@ paths:
               type: object
               required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
               properties:
-                action: {type: string, enum: [message, list, save, think, models, media, archive, providers, provider_models, save_provider_models]}
-                connection_id: {type: string, format: uuid, description: Required for provider_models and save_provider_models.}
+                action: {type: string, enum: [message, list, save, think, models, media, archive, providers, provider_models, save_provider_models, provider_settings, add_provider, replace_provider_key, remove_provider]}
+                provider_change:
+                  type: object
+                  writeOnly: true
+                  required: [current_password]
+                  properties:
+                    current_password: {type: string, format: password, writeOnly: true}
+                    key: {type: string, format: password, writeOnly: true}
+                    revision: {type: string}
+                    preset: {type: string}
+                    flavor: {type: string, enum: [openai, anthropic]}
+                    name: {type: string}
+                    base_url: {type: string}
+                connection_id: {type: string, format: uuid, description: Required for actions on an existing provider.}
                 enable_models: {type: array, maxItems: 400, items: {type: string, maxLength: 200}, description: Provider model IDs to enable.}
                 disable_models: {type: array, maxItems: 400, items: {type: string, format: uuid}, description: Enabled account model IDs to disable.}
                 include_output_limits: {type: boolean, description: On models requests only. Read explicit output limits from account connections.}
@@ -8779,7 +8794,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WebhookChatMessageResponse'}
-        '403': {description: Invalid pairing, signature, scope or destination}
+        '204': {description: Provider removed}
+        '400': {description: Invalid provider settings or model choices}
+        '403': {description: Invalid owner proof or denied request}
+        '404': {description: Provider connection not found}
+        '422': {description: Provider check failed}
         '409': {description: Memory or permissions changed or a model choice conflicts with the account}
         '413': {description: Body exceeds 9 MiB}
         '502': {description: Stateless generation unavailable}

@@ -1,9 +1,13 @@
 package providerconnections
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -185,6 +189,12 @@ func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, h.logger, "Invalid request body")
 		return
 	}
+	h.createConnection(w, r, userID, req, false)
+}
+
+// Both editors check the current password and test the provider before
+// storing the key. The signed panel only needs a success acknowledgment.
+func (h *Handler) createConnection(w http.ResponseWriter, r *http.Request, userID uuid.UUID, req createRequest, panel bool) {
 	preset, ok := findPreset(h.presets, req.Preset)
 	if !ok {
 		badRequest(w, h.logger, "Unknown preset")
@@ -235,6 +245,8 @@ func (h *Handler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		h.respondExists(w)
 	case err != nil:
 		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to add the provider connection", err)
+	case panel:
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
 	default:
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusCreated, connected{Connection: conn, Models: listed})
 	}
@@ -372,6 +384,12 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.updateConnection(w, r, userID, row, preset, req, false)
+}
+
+// A panel replacement supplies only a key and proof. Keep the existing
+// connection ID, endpoint, model rows and account choices intact.
+func (h *Handler) updateConnection(w http.ResponseWriter, r *http.Request, userID uuid.UUID, row *ent.ProviderConnection, preset Preset, req updateRequest, panel bool) {
 	changes := Changes{}
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
@@ -443,6 +461,10 @@ func (h *Handler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to update the provider connection", err)
 		return
 	}
+	if panel {
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
+		return
+	}
 	if listed == nil {
 		listed = []ListedModel{}
 	}
@@ -466,6 +488,11 @@ func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.deleteConnection(w, r, userID, row)
+}
+
+// Both entry points refuse removal of the account's default provider.
+func (h *Handler) deleteConnection(w http.ResponseWriter, r *http.Request, userID uuid.UUID, row *ent.ProviderConnection) {
 	inUse, err := h.store.defaultModelOn(r.Context(), userID, row.ID)
 	if err != nil {
 		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to delete the provider connection", err)
@@ -634,6 +661,126 @@ func (h *Handler) saveModelChoices(w http.ResponseWriter, r *http.Request, userI
 		return false
 	}
 	return true
+}
+
+// panelProvider returns the information needed to confirm a change without
+// exposing the stored key, URL path, query parameters or provider headers.
+func (h *Handler) panelProvider(w http.ResponseWriter, r *http.Request, connection Connection) (map[string]any, bool) {
+	preset := presetOf(h.presets, connection.Preset)
+	address := connection.BaseURL
+	if address == "" {
+		address = preset.BaseURL
+	}
+	target, err := url.Parse(address)
+	if err != nil || target.Host == "" {
+		badRequest(w, h.logger, "Check the provider address in WhatIff")
+		return nil, false
+	}
+	// Include offline bots' possible assignments and audio models in the
+	// removal preview. The local service matches these IDs to its task files.
+	enabled, err := h.store.enabledModels(r.Context(), connection.ID)
+	if err != nil {
+		handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to read provider models", err)
+		return nil, false
+	}
+	modelIDs := make([]string, 0, len(enabled))
+	for _, model := range enabled {
+		modelIDs = append(modelIDs, model.ID.String())
+	}
+	slices.Sort(modelIDs)
+	// Bind a pending edit to the reviewed destination and set of models.
+	// A change made in another panel invalidates the old confirmation.
+	revision := sha256.Sum256([]byte(fmt.Sprintf("%s\n%d\n%s\n%s\n%s", connection.ID, connection.UpdatedAt.UnixNano(), connection.Name, address, strings.Join(modelIDs, ","))))
+	return map[string]any{
+		"id": connection.ID, "name": connection.Name, "preset": connection.Preset, "hint": connection.Hint,
+		"origin": target.Scheme + "://" + target.Host, "model_ids": modelIDs, "revision": fmt.Sprintf("%x", revision),
+	}, true
+}
+
+// ManageProviders is reachable only through the signed owner sandbox on a
+// deployment where accounts supply keys. No Discord command handles secrets.
+func (h *Handler) ManageProviders(w http.ResponseWriter, r *http.Request, userID uuid.UUID, action string, connectionID uuid.UUID, details json.RawMessage) {
+	// ----[ Provider menu ]----\
+	// List existing connections locally, even if a provider is currently
+	// unreachable. Show only presets this deployment allows the account to add.
+	if action == "provider_settings" {
+		connections, err := h.store.List(r.Context(), userID)
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusInternalServerError, handlerutils.CodeNotSet, "Failed to list providers", err)
+			return
+		}
+		providers := make([]map[string]any, 0, len(connections))
+		for _, connection := range connections {
+			provider, ok := h.panelProvider(w, r, connection)
+			if !ok {
+				return
+			}
+			providers = append(providers, provider)
+		}
+		presets := make([]map[string]any, 0, len(h.presets))
+		for _, preset := range h.offered() {
+			// A preset URL may contain private routing details. Expose its
+			// origin only. An empty editable address uses the server default.
+			origin := ""
+			if preset.BaseURL != "" {
+				target, err := url.Parse(preset.BaseURL)
+				if err != nil || target.Host == "" {
+					continue
+				}
+				origin = target.Scheme + "://" + target.Host
+			}
+			presets = append(presets, map[string]any{
+				"id": preset.ID, "name": preset.Name, "builtin": preset.Builtin, "origin": origin,
+				"key_required": preset.KeyRequired, "address_editable": preset.AddressEditable,
+			})
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"providers": providers, "presets": presets})
+		return
+	}
+	// ------- /
+
+	// ----[ Confirm one change ]----\
+	// Decode credentials only after the signed owner checks. Never forward
+	// the request as a generic update, which could redirect an existing key.
+	var change struct {
+		createRequest
+		Revision string `json:"revision"`
+	}
+	if len(details) > 16384 || json.Unmarshal(details, &change) != nil {
+		badRequest(w, h.logger, "Invalid provider change")
+		return
+	}
+	if action == "add_provider" {
+		h.createConnection(w, r, userID, change.createRequest, true)
+		return
+	}
+	row, preset, ok := h.connectionByID(w, r, userID, connectionID)
+	if !ok {
+		return
+	}
+	current, ok := h.panelProvider(w, r, toConnection(row))
+	if !ok {
+		return
+	}
+	if change.Revision != current["revision"] {
+		handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the provider before making changes", nil)
+		return
+	}
+	switch action {
+	case "replace_provider_key":
+		if strings.TrimSpace(change.Key) == "" {
+			badRequest(w, h.logger, "Enter a replacement key")
+			return
+		}
+		h.updateConnection(w, r, userID, row, preset, updateRequest{Key: &change.Key, CurrentPassword: change.CurrentPassword}, true)
+	case "remove_provider":
+		// Removing a provider also removes its models. Require an explicit
+		// password confirmation here even though the web session can delete.
+		if h.confirmOwner(w, r, userID, change.CurrentPassword) {
+			h.deleteConnection(w, r, userID, row)
+		}
+	}
+	// ------- /
 }
 
 // ManageChatModels serves only the signed owner panel. An empty connection

@@ -2,6 +2,7 @@ package webhook
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -13,7 +14,8 @@ import (
 
 type Handler struct {
 	// Only account-key deployments can expose existing connections to a
-	// signed owner request. No connection creation or key editing is wired.
+	// signed owner request. Credential changes require separate owner proof.
+	ManageProviders  func(http.ResponseWriter, *http.Request, uuid.UUID, string, uuid.UUID, json.RawMessage)
 	ManageChatModels func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID, []string, []uuid.UUID)
 	// OutputLimits is wired only by servers with access to the account's connection resolver.
 	OutputLimits func(context.Context, uuid.UUID, []*models.Model) map[uuid.UUID]int

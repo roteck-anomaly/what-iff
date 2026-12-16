@@ -13299,6 +13299,9 @@ export interface paths {
          *     Use provider_models with connection_id to read chat choices and save_provider_models
          *     to enable provider IDs or disable account model UUIDs in one transaction.
          *     Only deployments where accounts supply keys expose these operations.
+         *     provider_settings lists provider names, origins, key hints, model IDs, revisions and presets.
+         *     add_provider, replace_provider_key and remove_provider require current_password in provider_change.
+         *     Replacement and removal also require connection_id and the revision shown in the menu.
          *     Each entry includes reasoning_efforts and service_tiers (string arrays, empty when unavailable)
          *     and output_token_limits (integer array of presets), min_output_tokens and max_output_tokens
          *     (inclusive custom range) and provider_output_limit (reported maximum or null if unknown).
@@ -13320,10 +13323,22 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models";
+                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider";
+                        provider_change?: {
+                            /** Format: password */
+                            current_password: string;
+                            /** Format: password */
+                            key?: string;
+                            revision?: string;
+                            preset?: string;
+                            /** @enum {string} */
+                            flavor?: "openai" | "anthropic";
+                            name?: string;
+                            base_url?: string;
+                        };
                         /**
                          * Format: uuid
-                         * @description Required for provider_models and save_provider_models.
+                         * @description Required for actions on an existing provider.
                          */
                         connection_id?: string;
                         /** @description Provider model IDs to enable. */
@@ -13416,8 +13431,29 @@ export interface paths {
                         "application/json": components["schemas"]["WebhookChatMessageResponse"];
                     };
                 };
-                /** @description Invalid pairing */
+                /** @description Provider removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid provider settings or model choices */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid owner proof or denied request */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Provider connection not found */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -13432,6 +13468,13 @@ export interface paths {
                 };
                 /** @description Body exceeds 9 MiB */
                 413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Provider check failed */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
