@@ -18,7 +18,7 @@ type Provider interface {
 	GetChat(ctx context.Context, userID, chatID uuid.UUID) (*models.Chat, error)
 	IsExternalRelayChat(ctx context.Context, userID, chatID uuid.UUID) (bool, error)
 	DiscordMemories(ctx context.Context, pairing *models.VerifiedDiscordTurn, destination *models.Chat, offset int) ([]*models.Memory, error)
-	SetDiscordMemoryAudience(ctx context.Context, pairing *models.VerifiedDiscordTurn, edit models.DiscordMemoryEdit) error
+	EditDiscordMemory(ctx context.Context, pairing *models.VerifiedDiscordTurn, action string, edit models.DiscordMemoryEdit) error
 	CreateWebhookToken(ctx context.Context, userID uuid.UUID, name string, scopes []models.WebhookScope) (*models.WebhookToken, string, error)
 	ListWebhookTokens(ctx context.Context, userID uuid.UUID) ([]*models.WebhookToken, error)
 	RevokeWebhookToken(ctx context.Context, userID, tokenID uuid.UUID) error

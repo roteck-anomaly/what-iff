@@ -124,9 +124,14 @@ func (d *Datastore) DiscordMemories(ctx context.Context, pairing *models.Verifie
 	return facts, nil
 }
 
-// SetDiscordMemoryAudience locks the exact revision the operator viewed. A stale
-// editor cannot change access to text that was edited or merged in the meantime.
-func (d *Datastore) SetDiscordMemoryAudience(ctx context.Context, pairing *models.VerifiedDiscordTurn, edit models.DiscordMemoryEdit) error {
+// EditDiscordMemory locks the exact fact displayed in the signed owner's editor.
+// A merge, edit or change of pairing invalidates the selection before any write.
+func (d *Datastore) EditDiscordMemory(ctx context.Context, pairing *models.VerifiedDiscordTurn, action string, edit models.DiscordMemoryEdit) error {
+	// Removal accepts only the selected revision. A pending visibility draft
+	// must never change which conversations can recall a restored memory.
+	if edit.ID == uuid.Nil || edit.UpdatedAt.IsZero() || (action != "save" && (edit.Visibility != "" || len(edit.AllowedChatIDs) != 0)) {
+		return ErrOwnerDMRejected
+	}
 	for _, target := range edit.AllowedChatIDs {
 		if !slices.Contains(pairing.PairedChats, target) || target == pairing.ChatID {
 			// The DM is implicit and still needs a fresh signed event.
@@ -144,12 +149,28 @@ func (d *Datastore) SetDiscordMemoryAudience(ctx context.Context, pairing *model
 	if !existing.UpdatedAt.Equal(edit.UpdatedAt) || (existing.Audience != nil && existing.Audience.PersonalityID != pairing.PersonalityID) {
 		return rollbackWith(tx, d.logger, ErrOwnerDMRejected)
 	}
-	rule := models.MemoryAudience{UserID: pairing.UserID, PersonalityID: pairing.PersonalityID, Visibility: edit.Visibility, AllowedChatIDs: edit.AllowedChatIDs}
-	stored, err := d.memoryAudienceForStorage(ctx, tx, pairing.UserID, rule, true, existing.PinnedPersonalityID)
-	if err != nil {
-		return rollbackWith(tx, d.logger, err)
+	// ----[ Apply one confirmed change while the fact is locked ]----\
+	switch action {
+	case "save":
+		rule := models.MemoryAudience{UserID: pairing.UserID, PersonalityID: pairing.PersonalityID, Visibility: edit.Visibility, AllowedChatIDs: edit.AllowedChatIDs}
+		stored, validationError := d.memoryAudienceForStorage(ctx, tx, pairing.UserID, rule, true, existing.PinnedPersonalityID)
+		if validationError != nil {
+			return rollbackWith(tx, d.logger, validationError)
+		}
+		err = tx.Memory.UpdateOne(existing).SetAudience(stored).Exec(ctx)
+	case "archive_memory":
+		// An explicit selection can include a starred fact. Preserve its star
+		// and audience so Unarchive in WhatIff restores the original settings.
+		err = tx.Memory.UpdateOne(existing).SetStatus(memory.StatusInactive).SetUpdatedAt(time.Now().UTC()).Exec(ctx)
+	case "delete_memory":
+		// Use the account editor's deletion path to remove the fact and its
+		// embeddings together. Source messages and notes have separate owners.
+		err = d.deleteOwnedMemoryInTx(ctx, tx, pairing.UserID, existing.ID)
+	default:
+		return rollbackWith(tx, d.logger, ErrOwnerDMRejected)
 	}
-	if err := tx.Memory.UpdateOne(existing).SetAudience(stored).Exec(ctx); err != nil {
+	// ------- /
+	if err != nil {
 		return rollbackWith(tx, d.logger, err)
 	}
 	return tx.Commit()

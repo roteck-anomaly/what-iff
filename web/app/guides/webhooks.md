@@ -86,6 +86,8 @@ Use `owner_dm` only with a Discord bridge paired by your server operator. The br
 
 In a paired WhyNott panel, choose **New Bot** to create a personality and separate sandbox conversations or select existing ones. The bot starts offline. **System Prompt** and **Custom scratchpad update prompt** affect the personality across conversations. **Scratchpad** edits the owner DM’s notes. Keep private details out of the shared prompts.
 
+In WhyNott, open a memory and press **Tab** to reach **Actions**. Choose **Archive memory** to stop using that fact in replies. To restore it, open **Memory Manager → Archived** in WhatIff and choose **Unarchive**. **Delete memory** permanently removes the selected fact. Both actions ask for confirmation and leave messages, summaries and scratchpads intact. Your bot may learn the same fact again from those sources.
+
 **Agent Loop** and **Context depth** apply to the bot’s next replies. Extended gives a sandbox a larger context window while keeping its access restrictions. The Spending table estimates model costs from reported tokens. A dash means usage or prices were unavailable. Separate background tasks and media may add costs.
 
 A paired bridge can list your chat models and show the reasoning and background service options WhatIff supports for each one. It can also check your provider connections for output limits without generating a reply. You can set a custom limit from 16 to 32,768 tokens. A lower reported provider maximum reduces that range. When the maximum is unknown, the provider can still reject a setting. Choose the default to leave the limit up to WhatIff.

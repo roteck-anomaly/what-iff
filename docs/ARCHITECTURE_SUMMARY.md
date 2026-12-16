@@ -110,7 +110,8 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   A normal send, history read or retry cannot reconstruct the pairing from a thread ID.
   See [the webhook pairing contract](integrations.md#verified-owner-dms).
   Discord reply pictures require the original signed destination, deterministic event ID, job and assistant result.
-  A revision-checked owner operation can archive unstarred paired facts.
+  The signed owner can archive unstarred paired facts in bulk or archive or delete one selected fact.
+  Each operation checks the displayed revision before writing.
   On account-key deployments, the signed owner route can list existing connections by ID and name and toggle their chat models through the provider connection store.
   The same owner route requires current account proof to add a provider, replace a key or remove a connection, sharing the provider editor's validation and encrypted store.
   Signed owner setup can create personalities and sandbox threads and edit the paired profile with revision checks.

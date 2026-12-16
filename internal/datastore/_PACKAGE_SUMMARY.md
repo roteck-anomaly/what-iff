@@ -3,7 +3,9 @@
 ## Role
 
 - `discord_memory.go` limits the editor and approved sharing to active Chat-scoped facts in paired sandboxes.
-  Archive confirmation checks unstarred facts against the preview inside a transaction.
+  Bulk archive checks unstarred facts against the preview inside a transaction.
+  Single archive and delete lock one displayed revision, including an explicitly selected starred fact.
+  Deletion removes its embeddings in the same transaction.
   An edit must match the current row revision and every grant must belong to the pairing.
 
 - `DiscordPrompts` locks the active sandbox and its personality before comparing the draft revision.

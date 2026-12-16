@@ -308,9 +308,11 @@ type MemoryEmbeddingCandidate struct {
 	CreatedAt time.Time
 }
 
-// DiscordFact adds display text and its origin to the editable fields.
+// DiscordFact includes the origin and star for the panel's confirmation.
+// Neither field can be changed through the embedded revision request.
 type DiscordFact struct {
 	DiscordMemoryEdit
+	Starred bool      `json:"starred"`
 	Content string    `json:"content"`
 	ChatID  uuid.UUID `json:"chat_id"`
 }

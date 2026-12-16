@@ -1347,7 +1347,14 @@ func TestOwnerDMEventAndDestination(t *testing.T) {
 // The owner panel may share one fact, never the messages around it. Check
 // the effective prompt material after every edit, including a revoked grant.
 func TestPairedDiscordSharing(t *testing.T) {
-	store, cleanup := newTestDatastore(t, createGeneratedTestSchema)
+	// The generated SQLite fixture skips vector tables. Keep the real memory
+	// relation so deletion can prove it removes only the selected embedding.
+	var database *sql.DB
+	store, cleanup := newTestDatastore(t, createGeneratedTestSchema, func(t *testing.T, connection *sql.DB) {
+		database = connection
+		_, err := connection.Exec("CREATE TABLE embeddings (id uuid PRIMARY KEY, embedding text NOT NULL, embedding_memory uuid NOT NULL)")
+		require.NoError(t, err)
+	})
 	defer cleanup()
 	ctx := context.Background()
 	userID, personalityID := createCMTestUser(t, store), uuid.New()
@@ -1379,11 +1386,11 @@ func TestPairedDiscordSharing(t *testing.T) {
 		edit := models.DiscordMemoryEdit{ID: facts[0].ID, UpdatedAt: facts[0].UpdatedAt, Visibility: visibility}
 		if visibility == models.MemoryVisibilityRestricted {
 			edit.AllowedChatIDs = []uuid.UUID{ids[3]}
-			require.ErrorIs(t, store.SetDiscordMemoryAudience(ctx, &pairing, edit), ErrOwnerDMRejected)
+			require.ErrorIs(t, store.EditDiscordMemory(ctx, &pairing, "save", edit), ErrOwnerDMRejected)
 			edit.AllowedChatIDs = []uuid.UUID{ids[2]}
 		}
-		require.NoError(t, store.SetDiscordMemoryAudience(ctx, &pairing, edit))
-		require.ErrorIs(t, store.SetDiscordMemoryAudience(ctx, &pairing, edit), ErrOwnerDMRejected)
+		require.NoError(t, store.EditDiscordMemory(ctx, &pairing, "save", edit))
+		require.ErrorIs(t, store.EditDiscordMemory(ctx, &pairing, "save", edit), ErrOwnerDMRejected)
 		require.Equal(t, visibility != models.MemoryVisibilityLocal, len(load(0)) == 1)
 		require.Equal(t, visibility == models.MemoryVisibilityRestricted || visibility == models.MemoryVisibilityPublic, len(load(2)) == 1)
 		require.Empty(t, load(1))
@@ -1419,4 +1426,50 @@ func TestPairedDiscordSharing(t *testing.T) {
 	require.Equal(t, starred.ID, remaining[0].ID)
 	_, _, err = store.ArchiveDiscordFacts(ctx, &pairing, nil, revision)
 	require.ErrorIs(t, err, ErrOwnerDMRejected)
+
+	// ----[ Single selections survive identical text and reject stale confirmations ]----\
+	// Both copies belong to the user. Only the one in the paired sandbox can
+	// be selected and even that selection expires when the revision changes.
+	unpaired, err := store.CreateMemory(ctx, userID, models.Memory{Content: starred.Content, ChatID: ids[3], Scope: "Chat"}, nil, personalityID)
+	require.NoError(t, err)
+	selection := models.DiscordMemoryEdit{ID: starred.ID, UpdatedAt: remaining[0].UpdatedAt}
+	for _, memoryID := range []uuid.UUID{starred.ID, unpaired.ID} {
+		_, err = database.Exec("INSERT INTO embeddings VALUES (?, '[1]', ?)", uuid.New(), memoryID)
+		require.NoError(t, err)
+	}
+	for _, action := range []string{"archive_memory", "delete_memory"} {
+		require.Error(t, store.EditDiscordMemory(ctx, &pairing, action, models.DiscordMemoryEdit{ID: unpaired.ID, UpdatedAt: unpaired.UpdatedAt}))
+		require.ErrorIs(t, store.EditDiscordMemory(ctx, &pairing, action, models.DiscordMemoryEdit{ID: starred.ID, UpdatedAt: selection.UpdatedAt.Add(-time.Second)}), ErrOwnerDMRejected)
+	}
+	require.NoError(t, store.EditDiscordMemory(ctx, &pairing, "archive_memory", selection))
+	remaining, err = store.DiscordMemories(ctx, &pairing, nil, 0)
+	require.NoError(t, err)
+	require.Empty(t, remaining)
+	archived, err := store.GetMemory(ctx, userID, starred.ID)
+	require.NoError(t, err)
+	require.Equal(t, models.MemoryStatusInactive, archived.Status)
+	require.True(t, archived.Starred)
+	count, err = store.dbClient.Embedding.Query().Count(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+
+	// Restore through the ordinary WhatIff editor. A previous confirmation
+	// cannot delete the restored copy, even though its ID is unchanged.
+	active := models.MemoryStatusActive
+	restored, err := store.UpdateMemory(ctx, userID, starred.ID, models.MemoryPatch{Status: &active})
+	require.NoError(t, err)
+	require.ErrorIs(t, store.EditDiscordMemory(ctx, &pairing, "delete_memory", selection), ErrOwnerDMRejected)
+	selection.UpdatedAt = restored.UpdatedAt
+	require.NoError(t, store.EditDiscordMemory(ctx, &pairing, "delete_memory", selection))
+	_, err = store.GetMemory(ctx, userID, starred.ID)
+	require.ErrorIs(t, err, ErrMemoryNotFound)
+	_, err = store.GetMemory(ctx, userID, unpaired.ID)
+	require.NoError(t, err)
+	var remainingMemoryID uuid.UUID
+	require.NoError(t, database.QueryRow("SELECT embedding_memory FROM embeddings").Scan(&remainingMemoryID))
+	require.Equal(t, unpaired.ID, remainingMemoryID)
+	count, err = store.dbClient.Embedding.Query().Count(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	// ------- /
 }

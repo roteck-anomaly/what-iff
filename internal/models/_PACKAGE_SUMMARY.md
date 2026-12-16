@@ -4,6 +4,9 @@
 
 - `VerifiedDiscordTurn` carries one event, approved destinations, transient attachments, the memory switch and per-task model choices outside JSON snapshots.
 
+- `DiscordFact` includes the star and source for confirmation.
+  `DiscordMemoryEdit` identifies the displayed revision and carries destinations only for a visibility change.
+
 - `DiscordPrompts` holds the operator's revision and three editable fields.
   Signed turn choices can override the loop and depth without changing chat defaults.
 

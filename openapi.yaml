@@ -8696,7 +8696,11 @@ paths:
         Requires chat:read, messages:write and a separate server-configured bridge pairing.
         Sign the exact body as specified in docs/integrations.md. Only message and media accept guild routes.
         Media returns pictures from the exact signed event, job and assistant result.
-        List and save manage individual facts. Think runs a metered stateless completion.
+        List returns active facts including their starred flags. Save edits one audience.
+        On the owner route, archive_memory deactivates one fact and delete_memory permanently
+        removes it. Both require edit.id and edit.updated_at from list, even for starred facts.
+        The separate archive operation previews or confirms a batch of unstarred facts.
+        Think runs a metered stateless completion.
         Think and signed Discord replies include discord_usage when token counts are available.
         New personality and sandbox operations create one account-owned record and return its ID.
         Only the signed owner can read prompts or submit a revision-checked edit to the paired DM.
@@ -8727,7 +8731,7 @@ paths:
               type: object
               required: [action, timestamp, user_id, personality_id, discord_user_id, discord_bot_id, discord_channel_id]
               properties:
-                action: {type: string, enum: [message, list, save, think, models, media, archive, providers, provider_models, save_provider_models, provider_settings, add_provider, replace_provider_key, remove_provider, new_personality, new_sandbox, prompts, save_prompts]}
+                action: {type: string, enum: [message, list, save, archive_memory, delete_memory, think, models, media, archive, providers, provider_models, save_provider_models, provider_settings, add_provider, replace_provider_key, remove_provider, new_personality, new_sandbox, prompts, save_prompts]}
                 setup_name: {type: string, maxLength: 100}
                 setup_prompt: {type: string, maxLength: 25000}
                 setup_personality_id: {type: string, format: uuid}
@@ -8793,7 +8797,8 @@ paths:
                       service_tier: {type: string}
                 edit:
                   type: object
-                  required: [id, updated_at, visibility, allowed_chat_ids]
+                  description: Include visibility and allowed_chat_ids for save only. Send just the displayed revision for archive_memory and delete_memory.
+                  required: [id, updated_at]
                   properties:
                     id: {type: string, format: uuid}
                     updated_at: {type: string, format: date-time}

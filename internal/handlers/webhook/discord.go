@@ -295,9 +295,11 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"count": count, "revision": revision})
-	case "save":
-		if request.Edit == nil || h.provider.SetDiscordMemoryAudience(ctx, turn, *request.Edit) != nil {
-			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the memory and check its destinations", nil)
+	case "save", "archive_memory", "delete_memory":
+		// The signed owner route selects one displayed revision. Missing or
+		// stale selections cannot fall through to the bulk archive operation.
+		if request.Edit == nil || h.provider.EditDiscordMemory(ctx, turn, request.Action, *request.Edit) != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the memory and check the selected action", nil)
 			return
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
@@ -311,7 +313,7 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 		// their original scope until the operator explicitly saves a rule.
 		rows := make([]models.DiscordFact, 0, len(facts))
 		for _, fact := range facts {
-			row := models.DiscordFact{Content: fact.Content, ChatID: fact.ChatID}
+			row := models.DiscordFact{Content: fact.Content, ChatID: fact.ChatID, Starred: fact.Starred}
 			row.ID, row.UpdatedAt = fact.ID, fact.UpdatedAt
 			if fact.Audience != nil {
 				row.Visibility, row.AllowedChatIDs = fact.Audience.Visibility, fact.Audience.AllowedChatIDs

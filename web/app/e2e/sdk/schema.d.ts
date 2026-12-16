@@ -13293,7 +13293,11 @@ export interface paths {
          * @description Requires chat:read, messages:write and a separate server-configured bridge pairing.
          *     Sign the exact body as specified in docs/integrations.md. Only message and media accept guild routes.
          *     Media returns pictures from the exact signed event, job and assistant result.
-         *     List and save manage individual facts. Think runs a metered stateless completion.
+         *     List returns active facts including their starred flags. Save edits one audience.
+         *     On the owner route, archive_memory deactivates one fact and delete_memory permanently
+         *     removes it. Both require edit.id and edit.updated_at from list, even for starred facts.
+         *     The separate archive operation previews or confirms a batch of unstarred facts.
+         *     Think runs a metered stateless completion.
          *     Think and signed Discord replies include discord_usage when token counts are available.
          *     New personality and sandbox operations create one account-owned record and return its ID.
          *     Only the signed owner can read prompts or submit a revision-checked edit to the paired DM.
@@ -13326,7 +13330,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "save" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts";
+                        action: "message" | "list" | "save" | "archive_memory" | "delete_memory" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts";
                         setup_name?: string;
                         setup_prompt?: string;
                         /** Format: uuid */
@@ -13415,14 +13419,15 @@ export interface paths {
                             reasoning_effort?: string;
                             service_tier?: string;
                         }[];
+                        /** @description Include visibility and allowed_chat_ids for save only. Send just the displayed revision for archive_memory and delete_memory. */
                         edit?: {
                             /** Format: uuid */
                             id: string;
                             /** Format: date-time */
                             updated_at: string;
                             /** @enum {string} */
-                            visibility: "private" | "restricted" | "local" | "public";
-                            allowed_chat_ids: string[];
+                            visibility?: "private" | "restricted" | "local" | "public";
+                            allowed_chat_ids?: string[];
                         };
                     };
                 };
