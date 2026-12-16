@@ -17,6 +17,28 @@ type DiscordPrompts struct {
 	Revision               string `json:"revision"`
 }
 
+// These two keys are scoped to signed Discord turns. They never become account
+// utility roles, so existing bots still inherit the memory model for both notes.
+const (
+	DiscordSummary    UtilityRole = "summary"
+	DiscordScratchpad UtilityRole = "scratchpad"
+)
+
+// DiscordAssignments exposes only the IDs needed to match the panel's catalog.
+// The image tool has its own provider registry, separate from chat and vision.
+type DiscordAssignments struct {
+	Defaults     map[string]string    `json:"defaults"`
+	Channels     map[uuid.UUID]string `json:"channels"`
+	ImageModels  []DiscordImageModel  `json:"image_models"`
+	ImageEnabled []uuid.UUID          `json:"image_enabled"`
+}
+
+type DiscordImageModel struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Name     string `json:"name"`
+}
+
 // DiscordTask selects one model for one kind of work. An omitted model
 // inherits the sandbox's model. Zero keeps the task's normal output budget.
 type DiscordTask struct {
@@ -31,11 +53,12 @@ type DiscordTask struct {
 // is separate from the route so even an owner speaking in a guild gets no DM grant.
 // Copying a chat to another account, personality or thread cannot transfer access.
 type VerifiedDiscordTurn struct {
-	Remember  *bool
-	Task      DiscordTask
-	Utilities []UtilityModelSetting
-	Timezone  string
-	OwnerDM   bool
+	ImageModel string
+	Remember   *bool
+	Task       DiscordTask
+	Utilities  []UtilityModelSetting
+	Timezone   string
+	OwnerDM    bool
 	// Only the signed owner's current message can authorize sharing. The webhook
 	// converts the named Discord destinations to paired sandbox IDs before dispatch.
 	MemoryChannels                         []uuid.UUID

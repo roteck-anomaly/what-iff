@@ -13368,6 +13368,10 @@ export interface paths {
                         disable_models?: string[];
                         /** @description On models requests only. Read explicit output limits from account connections. */
                         include_output_limits?: boolean;
+                        /** @description On models requests return assignments with inherited defaults by task and channel plus the available image_models and image_enabled sandbox IDs. */
+                        include_assignments?: boolean;
+                        /** @description Exact ID from assignments.image_models for this message only. Does not grant tool access. */
+                        image_model?: string;
                         /** @description Enable ordinary fact recall and saving for this turn. */
                         remember?: boolean;
                         /** @description Signed owner DM message only. Permit public recall for an explicitly requested fact on this turn. */
@@ -13421,7 +13425,7 @@ export interface paths {
                         };
                         utilities?: {
                             /** @enum {string} */
-                            role?: "memory" | "memory_merge" | "simple";
+                            role?: "memory" | "memory_merge" | "summary" | "scratchpad" | "simple";
                             /** Format: uuid */
                             model_id?: string;
                             reasoning_effort?: string;

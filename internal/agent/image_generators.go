@@ -48,12 +48,24 @@ func (a *Agent) imageGeneratorForUser(ctx context.Context, userID uuid.UUID) (pr
 	return gen, err
 }
 
+// Only the generate_image call for a verified Discord destination sets this
+// key. Account preferences, image rituals and unrelated turns remain unchanged.
+type discordImageKey struct{}
+
 // pickImageGenerator returns the generator imageGeneratorForUser describes, and the vendor the
 // user chose ("" when they never chose one). strict reads the choice even when only one vendor is
 // usable, and fails rather than guess when it cannot be read: a caller that must not move to
 // another vendor compares the two.
 func (a *Agent) pickImageGenerator(ctx context.Context, userID uuid.UUID, strict bool) (provider.ImageGenerator, models.ModelProvider, error) {
 	usable := a.usableImageGenerators(ctx)
+	if selected, ok := ctx.Value(discordImageKey{}).(string); ok {
+		for _, generator := range usable {
+			if discordImageID(generator) == selected {
+				return generator, generator.Provider(), nil
+			}
+		}
+		return nil, "", errNoImageGenerator
+	}
 	want := models.DefaultImageGenerationProvider
 	var chosen models.ModelProvider
 	// With one vendor usable there is nothing to choose, so skip the read.

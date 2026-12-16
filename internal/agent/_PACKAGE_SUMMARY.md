@@ -7,6 +7,8 @@
   An optional memory switch controls recall and extraction for one Discord turn.
   The signed turn can also override loop and context depth while the sandbox retrieval boundary stays intact.
   Its context snapshot records the provider counts for each model call.
+  `DiscordModelAssignments` resolves chat and utility defaults and authorized image engines for the paired owner.
+  An explicit image choice applies only to the matching turn's image tool and cannot switch vendors on failure.
   Model overrides use the normal turn checks and pin utility choices to that request only.
 
 Orchestrates assistant behavior: user turns, OpenAI/Anthropic calls, tool execution loops, memories, rituals, scratchpads, checkpoints, file/MCP context, and background agent jobs.
@@ -164,7 +166,8 @@ Orchestrates assistant behavior: user turns, OpenAI/Anthropic calls, tool execut
   A call on a z.ai model bounds GLM's reasoning low with the raised cap (`ApplyZAIReasoningEffort`), since GLM always reasons and could otherwise spend the cap on it.
   A checkpoint chains off the stored OpenAI response only while both the chat and the memory role's model are on OpenAI's Responses API (`checkpointChainsResponses`); otherwise it rebuilds the chat's context from the DB.
   A checkpoint resolves the memory model once and pins it on its context (`withUtilityTarget`), so every memory call in it, including the steps that continue the stored response, runs on the model that decided to chain, however the settings change meanwhile.
-  **Checkpoint** scratchpad update, memory extraction and conversation summary run on the memory role's model on both checkpoint paths and for every chat, whatever model the chat is on: no chat kind gets a model of its own.
+  **Checkpoint** scratchpad updates and summaries inherit the memory extraction model unless the Discord turn pins either task separately.
+  Independent writers use rebuilt context instead of stored Responses chains.
   With no memory model to use (not set, off, or every choice unusable), the checkpoint doesn't run (`logCheckpointSkipped`; quietly when off).
   The chained path continues the stored response (`PreviousResponseID`); the rebuilt-context ("Claude") path sends the conversation from the database as `Context`, and the summary goes through the unified `summarizeConversationForCheckpoint`.
   Persona `archival_model` and custom memory read/write prompts are deprecated and ignored; optional `scratchpad_update_prompt` is still used for checkpoint scratchpad updates.
@@ -488,7 +491,7 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   Replay also respects current thread scope and personality pins, and requires a summary's chat handle to match its source row.
   Missing IDs, deleted or archived records and failed lookups grant no replay access.
   Earlier raw Find Context results with memory material and `update_memory` confirmations cannot reintroduce the text through tool replay.
-- **Verified checkpoint notes** in `conversation_summary.go` use an isolated memory model request for both provider paths when `Chat.MemoryPrivacy` is set.
+- **Verified checkpoint notes** in `conversation_summary.go` share one isolated request for identical assignments and otherwise use separate requests with the same facts when `Chat.MemoryPrivacy` is set.
   Only fresh, explicitly labelled facts enter the request, including the verified sources of previous notes.
   A separate extraction request sees only user text from this checkpoint window and respects the turn and history memory switches.
   Candidate text and proposed fold wording that match a saved non-local fact from this chat are excluded from local writes.

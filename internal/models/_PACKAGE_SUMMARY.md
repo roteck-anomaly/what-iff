@@ -5,6 +5,9 @@
 - `VerifiedDiscordTurn` carries one event, approved destinations, transient attachments, the memory switch and per-task model choices outside JSON snapshots.
   `MemoryChannels` and `MemoryPublic` limit new sharing to the audience requested in that owner DM.
 
+- `DiscordAssignments` reports per-sandbox model IDs, utility defaults and image generators separately from chat models.
+  `DiscordSummary` and `DiscordScratchpad` are turn-only selectors outside the account utility roles.
+
 - `DiscordFact` includes the star and source for confirmation.
   `DiscordMemoryEdit` identifies the displayed revision and carries destinations only for a visibility change.
 

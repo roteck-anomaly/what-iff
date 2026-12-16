@@ -103,6 +103,32 @@ func TestImageGeneratorForUser(t *testing.T) {
 	})
 }
 
+func TestDiscordImageSelectionStaysOnThisTurn(t *testing.T) {
+	// A selection made in WhyNott must use the exact configured engine,
+	// even when the account prefers another one. Neither fake calls a vendor.
+	first := &fakeImageGenerator{provider: models.ModelProviderOpenAI}
+	second := &fakeImageGenerator{provider: models.ModelProviderGoogle, image: provider.GeneratedImage{Base64: "/9j/4AAQ", MIMEType: "image/jpeg"}}
+	agent := &Agent{logger: zap.NewNop(), imageGenerators: map[models.ModelProvider]provider.ImageGenerator{first.provider: first, second.provider: second}}
+	agent.testHooks.ImageGenerationPreference = preferring(first.provider)
+	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New()}
+	ctx := context.Background()
+	choices := agent.DiscordModelAssignments(ctx, chat, nil)
+	require.Len(t, choices.ImageModels, 2)
+	require.Equal(t, discordImageID(first), choices.Defaults["image"])
+	chat.DiscordTurn = &models.VerifiedDiscordTurn{ChatID: chat.ID, UserID: chat.UserID, PersonalityID: chat.PersonalityID, EventID: uuid.New(), ImageModel: choices.ImageModels[1].ID}
+	_, images, err := agent.generateImageTool(ctx, chat, []byte(`{"prompt":"a fox"}`))
+	require.NoError(t, err)
+	require.Len(t, images, 1)
+	require.EqualValues(t, 1, second.calls.Load())
+	delete(agent.imageGenerators, second.provider)
+	_, _, err = agent.generateImageTool(ctx, chat, []byte(`{"prompt":"a fox"}`))
+	require.ErrorIs(t, err, errNoImageGenerator)
+	require.Zero(t, first.calls.Load())
+	generator, err := agent.imageGeneratorForUser(ctx, chat.UserID)
+	require.NoError(t, err)
+	require.Same(t, first, generator)
+}
+
 func TestGenerateImageTool_SavesTheVendorsImageFormat(t *testing.T) {
 	t.Parallel()
 	gemini := &fakeImageGenerator{

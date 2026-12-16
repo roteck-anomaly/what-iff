@@ -37,6 +37,7 @@ type Provider interface {
 }
 
 type MessageAgent interface {
+	DiscordModelAssignments(ctx context.Context, chat *models.Chat, paired []uuid.UUID) models.DiscordAssignments
 	FileStore() storage.FileStore
 	Complete(ctx context.Context, request models.CompletionRequest) (*models.Completion, error)
 	HandleUserMessage(ctx context.Context, request models.ChatMessage) (*models.ChatMessageResponse, error)

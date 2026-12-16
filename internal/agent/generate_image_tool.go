@@ -138,6 +138,11 @@ func parseGenerateImageAspectRatio(raw *string) (provider.ImageAspectRatio, erro
 }
 
 func (a *Agent) generateImageTool(ctx context.Context, chat *models.Chat, args []byte) (string, []*models.FileAttachment, error) {
+	// Selection is separate from permission to run the tool. The existing
+	// sandbox gate still controls access for both generation and edits.
+	if chat != nil && chat.DiscordTurn.Matches(chat) && chat.DiscordTurn.ImageModel != "" {
+		ctx = context.WithValue(ctx, discordImageKey{}, chat.DiscordTurn.ImageModel)
+	}
 	var toolArgs generateImageToolArgs
 	if err := json.Unmarshal(args, &toolArgs); err != nil {
 		out, merr := marshalGenerateImageToolResult(generateImageToolResult{

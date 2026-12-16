@@ -13,6 +13,8 @@
   A signed owner can create a personality or a sandbox, read the bot prompts and submit a revision-checked edit.
   A signed reply and a stateless decision can report provider token counts without the context manifest.
   The catalog lists effective reasoning choices, utility service tiers and bridge output presets without exposing connection credentials.
+  An owner can request inherited assignments and available image generators with `include_assignments`.
+  Signed messages can select separate summary and scratchpad utilities and an exact image engine.
   Only an explicit `include_output_limits` catalog read contacts configured providers for output maxima and capability restrictions.
   An explicit provider restriction can remove a chat option or disallow pictures for that request.
 

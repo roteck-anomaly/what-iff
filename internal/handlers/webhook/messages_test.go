@@ -495,6 +495,19 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event.AuthorID = 11
 	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	require.True(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
+	// Checkpoint assignments are signed like the message. Each note
+	// accepts one selection and the image tool has a separate catalog.
+	modelID := uuid.New()
+	event.Utilities = []models.UtilityModelSetting{{Role: models.DiscordSummary, ModelID: &modelID}, {Role: models.DiscordScratchpad, ModelID: &modelID}}
+	event.ImageModel = "image:google:test"
+	require.Equal(t, 202, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	require.Equal(t, event.Utilities, agent.lastUserMessageInput.DiscordTurn.Utilities)
+	require.Equal(t, event.ImageModel, agent.lastUserMessageInput.DiscordTurn.ImageModel)
+	event.Utilities[1].Role = models.DiscordSummary
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.Utilities, event.ImageModel = nil, modelID.String()
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
+	event.ImageModel = ""
 	// A fresh signed DM may select a paired channel by Discord ID. The agent
 	// receives its sandbox ID only after the exact pairing has been checked.
 	event.MemoryChannels = []string{"55"}

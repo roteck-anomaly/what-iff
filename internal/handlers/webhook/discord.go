@@ -27,6 +27,8 @@ const discordOutputLimit = 32768
 // discordRequest carries one signed command from the local bridge. The raw body,
 // including images and every ID, is authenticated before any command is acted on.
 type discordRequest struct {
+	IncludeAssignments  bool                         `json:"include_assignments,omitempty"`
+	ImageModel          string                       `json:"image_model,omitempty"`
 	Prompts             *models.DiscordPrompts       `json:"prompts,omitempty"`
 	SetupName           string                       `json:"setup_name,omitempty"`
 	SetupPrompt         string                       `json:"setup_prompt,omitempty"`
@@ -135,9 +137,15 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		turn.Task, turn.Utilities, turn.Timezone, turn.Remember = request.Task, request.Utilities, request.Timezone, request.Remember
+		if len(request.ImageModel) > 200 || (request.ImageModel != "" && !strings.HasPrefix(request.ImageModel, "image:")) {
+			deny()
+			return
+		}
+		turn.ImageModel = request.ImageModel
 		roles := make(map[models.UtilityRole]bool)
 		for _, choice := range turn.Utilities {
-			if (choice.Role != models.UtilityRoleSimple && choice.Role != models.UtilityRoleMemory && choice.Role != models.UtilityRoleMemoryMerge) ||
+			if (choice.Role != models.UtilityRoleSimple && choice.Role != models.UtilityRoleMemory && choice.Role != models.UtilityRoleMemoryMerge &&
+				choice.Role != models.DiscordSummary && choice.Role != models.DiscordScratchpad) ||
 				roles[choice.Role] || choice.ModelID == nil || !choice.ServiceTier.Valid() || (choice.ReasoningEffort != "" && !choice.ReasoningEffort.Valid()) {
 				deny()
 				return
@@ -424,7 +432,13 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 				"provider_output_limit": providerLimit, "min_output_tokens": models.MinTurnMaxOutputTokens, "max_output_tokens": maximum,
 			})
 		}
-		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]any{"models": choices})
+		// Login checks need only the catalog. Resolve defaults only for a panel
+		// or owner command, after the account and paired destinations are known.
+		result := map[string]any{"models": choices}
+		if request.IncludeAssignments {
+			result["assignments"] = h.agent.DiscordModelAssignments(ctx, chat, paired)
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, result)
 	case "think":
 		// Use WhatIff's metered, stateless completion path. There is no
 		// transcript, tool access or inherited authorization for this call.

@@ -8763,6 +8763,8 @@ paths:
                 enable_models: {type: array, maxItems: 400, items: {type: string, maxLength: 200}, description: Provider model IDs to enable.}
                 disable_models: {type: array, maxItems: 400, items: {type: string, format: uuid}, description: Enabled account model IDs to disable.}
                 include_output_limits: {type: boolean, description: On models requests only. Read explicit output limits from account connections.}
+                include_assignments: {type: boolean, description: On models requests return assignments with inherited defaults by task and channel plus the available image_models and image_enabled sandbox IDs.}
+                image_model: {type: string, maxLength: 200, pattern: '^image:', description: Exact ID from assignments.image_models for this message only. Does not grant tool access.}
                 remember: {type: boolean, description: Enable ordinary fact recall and saving for this turn.}
                 memory_public: {type: boolean, description: Signed owner DM message only. Permit public recall for an explicitly requested fact on this turn.}
                 memory_channels:
@@ -8801,7 +8803,7 @@ paths:
                   items:
                     type: object
                     properties:
-                      role: {type: string, enum: [memory, memory_merge, simple]}
+                      role: {type: string, enum: [memory, memory_merge, summary, scratchpad, simple]}
                       model_id: {type: string, format: uuid}
                       reasoning_effort: {type: string}
                       service_tier: {type: string}

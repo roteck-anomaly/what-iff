@@ -27,7 +27,10 @@ var (
 
 // utilityTarget is the model a utility call runs on.
 type utilityTarget struct {
-	name string
+	// Keep the catalog ID so identically named models on different connections
+	// remain distinct when displaying defaults or combining checkpoint work.
+	modelID uuid.UUID
+	name    string
 	// provider is the model row's provider, the connection's preset for a connection model,
 	// or empty to infer it from the name.
 	provider string
@@ -154,7 +157,7 @@ func (a *Agent) settingTarget(ctx context.Context, userID uuid.UUID, s models.Ut
 			return utilityTarget{}, err
 		}
 	}
-	t := utilityTarget{name: m.Name, provider: m.Provider, connection: conn, reasoningSupport: m.ReasoningSupport,
+	t := utilityTarget{modelID: m.ID, name: m.Name, provider: m.Provider, connection: conn, reasoningSupport: m.ReasoningSupport,
 		reasoningEffort: s.ReasoningEffort, serviceTier: s.ServiceTier, kind: m.EffectiveKind()}
 	if conn != nil {
 		t.provider = conn.Preset

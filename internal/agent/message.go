@@ -3522,7 +3522,12 @@ func (a *Agent) postMessageProcessing(ctx context.Context, userID uuid.UUID, cha
 			return
 		}
 		checkpointCtx = withUtilityTarget(checkpointCtx, provider.UtilityRoleMemory, memory)
-		if !checkpointChainsResponses(chatCtx, memory) {
+		// A stored response cannot move between models or providers. Use the
+		// rebuilt path for independent note assignments. Protected checkpoints
+		// branch to the same verified facts before either path reads history.
+		_, separateSummary := pinnedUtilityTarget(checkpointCtx, models.DiscordSummary)
+		_, separateScratchpad := pinnedUtilityTarget(checkpointCtx, models.DiscordScratchpad)
+		if separateSummary || separateScratchpad || !checkpointChainsResponses(chatCtx, memory) {
 			a.runCheckpointClaude(checkpointCtx, userID, chatMessage, agentMessage, chatCtx, assistantMessageCount, modelContext, decision.Reason)
 		} else {
 			a.runCheckpointOpenAI(checkpointCtx, userID, chatMessage, agentMessage, chatCtx, assistantMessageCount, modelContext, decision.Reason)
@@ -3698,7 +3703,7 @@ func (a *Agent) runCheckpointClaude(ctx context.Context, userID uuid.UUID, chatM
 	}
 	if runScratchpad {
 		doneScratchpad := a.timeTurnStage(ctx, turnStageCheckpointScratchpad)
-		newScratchpad, err := a.updateScratchpadClaude(ctx, userID, chatCtx, scratchpadCtx)
+		newScratchpad, err := a.updateScratchpadClaude(checkpointTaskContext(ctx, models.DiscordScratchpad), userID, chatCtx, scratchpadCtx)
 		doneScratchpad()
 		backgroundRunFrom(ctx).step(models.BackgroundStepScratchpad, err)
 		if err != nil {
@@ -3731,7 +3736,7 @@ func (a *Agent) runCheckpointClaude(ctx context.Context, userID uuid.UUID, chatM
 	// 3) Conversation summarization — uses pristine inference modelContext plus the
 	// assistant reply (explicit OpenAI input items; same prompt as the threaded path).
 	doneSummary := a.timeTurnStage(ctx, turnStageCheckpointSummary)
-	summary, err := a.summarizeConversationForCheckpoint(ctx, userID, chatCtx, checkpointSummarySource{
+	summary, err := a.summarizeConversationForCheckpoint(checkpointTaskContext(ctx, models.DiscordSummary), userID, chatCtx, checkpointSummarySource{
 		ModelContext:   modelContext,
 		AssistantReply: agentMessage.Message,
 	})

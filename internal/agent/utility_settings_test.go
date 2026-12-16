@@ -59,6 +59,17 @@ func TestUtilityTargetFor_AccountThenDeploymentThenNotSet(t *testing.T) {
 	require.Equal(t, "gpt-5.1", got.name, "bob gets the deployment's choice, not alice's")
 	require.Nil(t, got.connection)
 
+	// The owner panel must identify the same account and deployment
+	// defaults as the live resolver, including a disabled role.
+	f.switchOff(t, models.UtilityScopeAccount, f.alice, models.UtilityRoleMemoryMerge)
+	chat := &models.Chat{ID: uuid.New(), UserID: f.alice, ModelID: f.aliceModel.ID, DisabledTools: []string{"generate_image"}}
+	choices := f.a.DiscordModelAssignments(alice, chat, []uuid.UUID{chat.ID})
+	require.Equal(t, f.aliceModel.ID.String(), choices.Defaults["dm"])
+	require.Equal(t, f.aliceModel.ID.String(), choices.Defaults["simple"])
+	require.Equal(t, "off", choices.Defaults["memory_merge"])
+	require.Equal(t, "unset", choices.Defaults["memory"])
+	require.Empty(t, choices.ImageEnabled)
+
 	_, err = f.a.utilityTargetFor(alice, provider.UtilityRoleMemory)
 	require.ErrorIs(t, err, ErrUtilityRoleNotSet, "a choice applies to its role only")
 }

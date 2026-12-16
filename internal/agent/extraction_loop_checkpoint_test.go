@@ -345,7 +345,7 @@ func TestCheckpointExtractionLoop_RunsForAnAccountThatOptedIn(t *testing.T) {
 // Exercise both checkpoint entry points against a local model stand-in. A stale
 // snippet, a raw turn and a response chain must never become hidden inputs.
 func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
-	for _, entry := range []string{"OpenAI", "Claude"} {
+	for _, entry := range []string{"OpenAI", "Claude", "Separate", "Same selection", "Scratchpad unavailable"} {
 		t.Run(entry, func(t *testing.T) {
 			agent, store, client, userID, chat := newSkillsAgentFixture(t)
 			ctx := withTestUtilityModels(context.Background())
@@ -360,6 +360,20 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 			chat, err = store.GetChat(ctx, userID, chat.ID)
 			require.NoError(t, err)
 			require.True(t, chat.MemoryPrivacy)
+
+			// Exercise the signed turn's pinned targets without real credentials.
+			// The memory extractor retains the fixture's original model.
+			split := entry == "Separate" || entry == "Scratchpad unavailable"
+			if split || entry == "Same selection" {
+				summary := utilityTarget{modelID: uuid.New(), name: "gpt-5.1", provider: "openai"}
+				scratchpad := summary
+				if split {
+					scratchpad.modelID, scratchpad.name = uuid.New(), "gpt-5.2"
+				}
+				ctx = withUtilityTarget(ctx, models.DiscordSummary, summary)
+				ctx = withUtilityTarget(ctx, models.DiscordScratchpad, scratchpad)
+				chat.ScratchpadUpdatePrompt = "Keep the scratchpad in bullets."
+			}
 
 			// Both the summarizer and the embedding endpoint are local. Inspect
 			// the exact outbound request before returning the two generated notes.
@@ -395,6 +409,27 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 				// the stored result of the local fold and the public fact.
 				assert.Equal(t, 1, strings.Count(string(body), fact.Content))
 				assert.Contains(t, string(body), "Owns a blue cup")
+				if split {
+					assert.NotContains(t, string(body), "Likes tea")
+					if strings.Contains(string(body), "Write only a compact summary") {
+						assert.Contains(t, string(body), "gpt-5.1")
+						assert.NotContains(t, string(body), "in bullets")
+						_, _ = io.WriteString(writer, responseTextJSONBody("resp_summary", "Likes tea"))
+					} else {
+						assert.Contains(t, string(body), "gpt-5.2")
+						assert.Contains(t, string(body), "in bullets")
+						if entry == "Scratchpad unavailable" {
+							writer.WriteHeader(http.StatusBadRequest)
+							return
+						}
+						_, _ = io.WriteString(writer, responseTextJSONBody("resp_scratchpad", "Offer tea"))
+					}
+					return
+				}
+				if entry == "Same selection" {
+					assert.Contains(t, string(body), "CheckpointNotes")
+					assert.Contains(t, string(body), "gpt-5.1")
+				}
 				_, _ = io.WriteString(writer, responseTextJSONBody("resp_notes", `{\"summary\":\"Likes tea\",\"scratchpad\":\"Offer tea\"}`))
 			}))
 			defer server.Close()
@@ -427,6 +462,12 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 			// Reload through the normal prompt builder's datastore entry point.
 			loaded, err := store.GetChat(ctx, userID, chat.ID)
 			require.NoError(t, err)
+			if entry == "Scratchpad unavailable" {
+				require.Empty(t, loaded.CheckpointSummary)
+				require.Empty(t, loaded.Scratchpad)
+				require.Nil(t, loaded.LastCheckpointAt)
+				return
+			}
 			require.Equal(t, "Likes tea", loaded.CheckpointSummary)
 			require.Equal(t, "Offer tea", loaded.Scratchpad)
 			require.Equal(t, 1, loaded.CheckpointUserMessageCount)

@@ -86,6 +86,10 @@ Use `owner_dm` only with a Discord bridge paired by your server operator. The br
 
 In a paired WhyNott panel, choose **New Bot** to create a personality and separate sandbox conversations or select existing ones. The bot starts offline. **System Prompt** and **Custom scratchpad update prompt** affect the personality across conversations. **Scratchpad** edits the owner DM’s notes. Keep private details out of the shared prompts.
 
+Open the bot’s **Task Models** box in WhyNott to see the models it inherits. **Checkpoint summaries** and **Scratchpads** follow **Memory extraction** until you choose a model for either task. With memory privacy enabled, matching selections write both notes in one request. Different models or settings use two requests with the same verified facts.
+
+**Image generation** lists the image generators available to your account. Choosing one keeps the sandbox’s tool permissions unchanged. Enable the image tool in the intended sandbox to let the bot create images. **Pictures** selects the model that reads incoming images.
+
 In your paired owner DM, ask a bot with memory tools enabled to “Remember that I prefer tea. Keep it between us.” This saves a **Private** fact for verified owner DMs. **Local** keeps a fact in its original conversation. To change a saved DM fact, identify it clearly. “Share my tea preference in #general” selects **Restricted** for your DM and that paired channel. “Remember my tea preference everywhere” selects **Public** for all paired conversations, including future ones. Send one request at a time. If a channel name is ambiguous, use a Discord channel mention. Check the result under **Memories → Active memories** in WhyNott.
 
 When a checkpoint finds the same wording as an active **Private**, **Restricted** or **Public** fact in that conversation, it keeps the original permissions and skips the **Local** copy. Capitalization, spacing and a final period can differ. A paraphrase can still become a separate fact.
