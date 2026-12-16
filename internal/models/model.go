@@ -12,6 +12,14 @@ const (
 	ModelSubscriptionTierUltra  = "ultra"
 )
 
+// ConnectionModelInfo carries only restrictions and limits reported during
+// a catalog refresh. A failed lookup cannot grant new capabilities to a model.
+type ConnectionModelInfo struct {
+	OutputLimit int
+	CannotChat  bool
+	NoVision    bool
+}
+
 type Model struct {
 	ID                 uuid.UUID `json:"id"`
 	Name               string    `json:"name"`

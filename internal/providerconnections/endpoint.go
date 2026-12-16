@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,8 +64,8 @@ func (r *Resolver) Endpoint(ctx context.Context, userID, connectionID uuid.UUID)
 
 // OutputLimits lists each enabled connection once for a signed catalog request. A lookup failure
 // leaves that connection's limits unknown without preventing the other models from being edited.
-func (r *Resolver) OutputLimits(ctx context.Context, lister *Lister, userID uuid.UUID, available []*models.Model) map[uuid.UUID]int {
-	limits := make(map[uuid.UUID]int)
+func (r *Resolver) OutputLimits(ctx context.Context, lister *Lister, userID uuid.UUID, available []*models.Model) map[uuid.UUID]models.ConnectionModelInfo {
+	limits := make(map[uuid.UUID]models.ConnectionModelInfo)
 	if lister.mock {
 		return limits
 	}
@@ -94,7 +95,7 @@ func (r *Resolver) OutputLimits(ctx context.Context, lister *Lister, userID uuid
 			if err != nil {
 				return nil
 			}
-			reported := make(map[string]int)
+			reported := make(map[string]ListedModel)
 			if endpoint.Preset == string(models.ModelProviderGoogle) {
 				// Google's compatible listing omits outputTokenLimit. Query its native catalog on the same configured host.
 				address := provider.GeminiNativeBaseURL(endpoint.BaseURL) + "/models?pageSize=1000"
@@ -111,8 +112,9 @@ func (r *Resolver) OutputLimits(ctx context.Context, lister *Lister, userID uuid
 					}
 					var result struct {
 						Models []struct {
-							Name        string `json:"name"`
-							OutputLimit int    `json:"outputTokenLimit"`
+							Name        string   `json:"name"`
+							OutputLimit int      `json:"outputTokenLimit"`
+							Methods     []string `json:"supportedGenerationMethods"`
 						} `json:"models"`
 						Next string `json:"nextPageToken"`
 					}
@@ -122,8 +124,10 @@ func (r *Resolver) OutputLimits(ctx context.Context, lister *Lister, userID uuid
 						break
 					}
 					for _, entry := range result.Models {
-						reported[entry.Name] = entry.OutputLimit
-						reported[strings.TrimPrefix(entry.Name, "models/")] = entry.OutputLimit
+						// Some models support only embeddings or a dedicated streaming API.
+						model := ListedModel{ID: entry.Name, OutputLimit: entry.OutputLimit, nonChat: entry.Methods != nil && !slices.Contains(entry.Methods, "generateContent")}
+						reported[entry.Name] = model
+						reported[strings.TrimPrefix(entry.Name, "models/")] = model
 					}
 					if result.Next == "" || result.Next == pageToken {
 						break
@@ -137,14 +141,18 @@ func (r *Resolver) OutputLimits(ctx context.Context, lister *Lister, userID uuid
 					return nil
 				}
 				for _, entry := range listed {
-					reported[entry.ID] = entry.OutputLimit
+					reported[entry.ID] = entry
 				}
 			}
-			// Only return enabled model IDs and positive limits. No credential or raw response leaves the resolver.
+			// Restrict a saved capability when the provider explicitly contradicts it.
+			// A partial or failed listing leaves the account's confirmed settings intact.
 			lock.Lock()
 			for _, model := range enabled {
-				if limit := reported[model.Name]; limit > 0 {
-					limits[model.ID] = limit
+				entry := reported[model.Name]
+				entry.ID = model.Name
+				info := models.ConnectionModelInfo{OutputLimit: entry.OutputLimit, CannotChat: entry.cannotReply(endpoint.Preset), NoVision: entry.VisionSupport != nil && !*entry.VisionSupport}
+				if info != (models.ConnectionModelInfo{}) {
+					limits[model.ID] = info
 				}
 			}
 			lock.Unlock()

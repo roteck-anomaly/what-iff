@@ -343,7 +343,7 @@ func (fixture *discordFixture) ListModelsForUser(context.Context, uuid.UUID) ([]
 		{Name: "gpt-5", Provider: "openai", ReasoningSupport: models.ReasoningSupportOptional},
 		{Name: "toggle", Provider: "xiaomi", ReasoningSupport: models.ReasoningSupportToggle},
 		{Name: "always", Provider: "anthropic", ReasoningSupport: models.ReasoningSupportAlways},
-		{ID: uuid.New(), Name: "plain", Provider: "google", ReasoningSupport: models.ReasoningSupportNone},
+		{ID: uuid.New(), Name: "plain", Provider: "google", VisionSupport: true, ReasoningSupport: models.ReasoningSupportNone},
 		{Name: "gpt-5", Provider: "openai", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportOptional},
 		{ID: uuid.New(), Name: "claude-sonnet-5-5", Provider: "anthropic", ConnectionID: &connectionID, ReasoningSupport: models.ReasoningSupportAlways},
 		{Name: "removed", Deleted: true}, {Name: "voice", Kind: models.ModelKindSpeech},
@@ -403,6 +403,7 @@ func TestSignedDiscordDispatch(t *testing.T) {
 					Tiers         []string `json:"service_tiers"`
 					Limits        []int    `json:"output_token_limits"`
 					ProviderLimit *int     `json:"provider_output_limit"`
+					Vision        bool     `json:"vision"`
 					Minimum       int      `json:"min_output_tokens"`
 					Maximum       int      `json:"max_output_tokens"`
 				} `json:"models"`
@@ -413,6 +414,9 @@ func TestSignedDiscordDispatch(t *testing.T) {
 				require.Equal(t, expected, catalog.Models[index].Efforts)
 				model := catalog.Models[index]
 				require.Equal(t, models.MinTurnMaxOutputTokens, model.Minimum)
+				if index == 3 {
+					require.Equal(t, !request.IncludeOutputLimits, model.Vision)
+				}
 				if request.IncludeOutputLimits && index == 3 {
 					require.Equal(t, 3000, model.Maximum)
 					require.Equal(t, []int{512, 1024, 2048}, model.Limits)
@@ -498,10 +502,10 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	}
 	event.Action = "models"
 	refreshes := 0
-	handler.OutputLimits = func(_ context.Context, userID uuid.UUID, available []*models.Model) map[uuid.UUID]int {
+	handler.OutputLimits = func(_ context.Context, userID uuid.UUID, available []*models.Model) map[uuid.UUID]models.ConnectionModelInfo {
 		require.Equal(t, testOwner, userID)
 		refreshes++
-		return map[uuid.UUID]int{available[3].ID: 3000, available[5].ID: 64000}
+		return map[uuid.UUID]models.ConnectionModelInfo{available[3].ID: {OutputLimit: 3000, NoVision: true}, available[5].ID: {OutputLimit: 64000}}
 	}
 	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, event, false))
 	require.Zero(t, refreshes)

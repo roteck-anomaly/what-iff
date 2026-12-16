@@ -436,6 +436,26 @@ func TestListedFromOpenAI_VeniceImageInput(t *testing.T) {
 	require.False(t, *model.VisionSupport)
 }
 
+// A reported negative wins over an optimistic capability hint. Providers
+// with no tool flag still have a valid text-only use in the bridge.
+func TestBridgeChatCapabilities(t *testing.T) {
+	for _, value := range []bool{true, false} {
+		entry := listedFromOpenAI("chat", fmt.Sprintf(`{"model_spec":{"capabilities":{"supportsFunctionCalling":%t}}}`, value))
+		require.Equal(t, &value, entry.ToolSupport)
+		require.False(t, entry.cannotReply("custom"))
+	}
+	entry := listedFromOpenAI("chat", `{"supported_parameters":[],"model_spec":{"capabilities":{"supportsFunctionCalling":true}}}`)
+	require.False(t, *entry.ToolSupport)
+	for _, raw := range []string{`{"architecture":{"input_modalities":["audio"]}}`, `{"architecture":{"output_modalities":["image"]}}`, `{"type":"embedding"}`} {
+		require.True(t, listedFromOpenAI("specialist", raw).cannotReply("custom"))
+	}
+	for _, name := range []string{"models/gemini-embedding-001", "gemini-3-flash-tts", "gemini-4-live", "models/lyria-4", "gemini-pro-image"} {
+		require.True(t, ListedModel{ID: name}.cannotReply("google"))
+		require.False(t, ListedModel{ID: name}.cannotReply("custom"))
+	}
+	require.False(t, ListedModel{ID: "models/gemini-4-argon"}.cannotReply("google"))
+}
+
 func TestWithKnownCapabilities(t *testing.T) {
 	no := false
 	anthropic := Preset{ID: "anthropic"}

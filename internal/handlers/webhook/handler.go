@@ -18,7 +18,7 @@ type Handler struct {
 	ManageProviders  func(http.ResponseWriter, *http.Request, uuid.UUID, string, uuid.UUID, json.RawMessage)
 	ManageChatModels func(http.ResponseWriter, *http.Request, uuid.UUID, uuid.UUID, []string, []uuid.UUID)
 	// OutputLimits is wired only by servers with access to the account's connection resolver.
-	OutputLimits func(context.Context, uuid.UUID, []*models.Model) map[uuid.UUID]int
+	OutputLimits func(context.Context, uuid.UUID, []*models.Model) map[uuid.UUID]models.ConnectionModelInfo
 	provider     Provider
 	agent        MessageAgent
 	logger       *zap.Logger

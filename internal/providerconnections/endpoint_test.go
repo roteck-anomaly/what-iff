@@ -25,9 +25,9 @@ func TestConnectionOutputLimits(t *testing.T) {
 				writer.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			_, _ = fmt.Fprint(writer, `{"models":[{"name":"models/shared","inputTokenLimit":99999,"outputTokenLimit":3072}]}`)
+			_, _ = fmt.Fprint(writer, `{"models":[{"name":"models/shared","inputTokenLimit":99999,"outputTokenLimit":3072},{"name":"models/other","supportedGenerationMethods":["embedContent"]}]}`)
 		case "/compatible/models":
-			_, _ = fmt.Fprint(writer, `{"object":"list","data":[{"id":"shared","top_provider":{"max_completion_tokens":7000}},{"id":"unknown","context_length":99999}]}`)
+			_, _ = fmt.Fprint(writer, `{"object":"list","data":[{"id":"shared","top_provider":{"max_completion_tokens":7000}},{"id":"unknown","context_length":99999},{"id":"chat","model_spec":{"capabilities":{"supportsVision":false}}}]}`)
 		case "/v1/models":
 			_, _ = fmt.Fprint(writer, `{"data":[{"id":"shared","type":"model","max_tokens":64000}],"has_more":false}`)
 		default:
@@ -50,9 +50,11 @@ func TestConnectionOutputLimits(t *testing.T) {
 		{ID: uuid.New(), Name: "shared", ConnectionID: &anthropic.ID},
 		{ID: uuid.New(), Name: "unknown", ConnectionID: &compatible.ID},
 		{ID: uuid.New(), Name: "shared", ConnectionID: &offline.ID},
+		{ID: uuid.New(), Name: "other", ConnectionID: &google.ID},
+		{ID: uuid.New(), Name: "chat", ConnectionID: &compatible.ID, VisionSupport: true},
 	}
 	lister := NewLister(server.Client(), false)
-	require.Equal(t, map[uuid.UUID]int{available[0].ID: 3072, available[1].ID: 7000, available[2].ID: 64000}, resolver.OutputLimits(ctx, lister, fixture.alice, available))
+	require.Equal(t, map[uuid.UUID]models.ConnectionModelInfo{available[0].ID: {OutputLimit: 3072}, available[1].ID: {OutputLimit: 7000}, available[2].ID: {OutputLimit: 64000}, available[5].ID: {CannotChat: true}, available[6].ID: {NoVision: true}}, resolver.OutputLimits(ctx, lister, fixture.alice, available))
 	require.Empty(t, resolver.OutputLimits(ctx, lister, fixture.bob, available))
 	require.Empty(t, resolver.OutputLimits(ctx, NewLister(server.Client(), true), fixture.alice, available))
 }

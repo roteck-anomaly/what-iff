@@ -830,6 +830,11 @@ func (h *Handler) ManageChatModels(w http.ResponseWriter, r *http.Request, userI
 	catalog := make([]map[string]any, 0, len(listed))
 	for _, model := range mergeConnectionModels(listed, rows) {
 		stored := rows[model.ID]
+		// Keep previously enabled specialists reachable only for removal. A
+		// submitted enable list must pass the same check as the displayed list.
+		if !model.Enabled && model.cannotReply(preset.ID) {
+			continue
+		}
 		if model.Kind.IsAudio() || (stored != nil && models.ModelKind(stored.Kind).IsAudio()) {
 			continue
 		}

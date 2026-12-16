@@ -8707,6 +8707,8 @@ paths:
         New personality and sandbox operations create one account-owned record and return its ID.
         Only the signed owner can read prompts or submit a revision-checked edit to the paired DM.
         Models lists chat models available to this account.
+        With include_output_limits, the provider refresh also excludes known non-chat
+        models and suppresses vision when the connection explicitly rejects image input.
         On the signed owner route, providers lists connected IDs and names.
         Use provider_models with connection_id to read chat choices and save_provider_models
         to enable provider IDs or disable account model UUIDs in one transaction.

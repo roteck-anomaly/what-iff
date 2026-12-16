@@ -36,7 +36,9 @@ How accounts reach model providers (ADR 0x027): the `provider_connections` table
   `ManageProviders` shares add, replace and delete checks with the web editor, returns only display metadata, checks the reviewed revision for existing providers and requires a password for every panel write.
   Adding a connection, or changing its key or address, needs the owner's password (`reauth.Confirmer`); a rename or a delete does not.
 - **Endpoints (`endpoint.go`):** `Resolver.Endpoint` gives the agent the address, flavor and decrypted key behind an account's connection, for chat, sub-agent and job calls on its models (`internal/server` adapts it to `agent.ConnectionResolver`).
-  `Resolver.OutputLimits` reads explicit output maxima from connection catalogs, including Google's native listing, with a shared five-second deadline and no redirects.
+  The signed bridge excludes specialist endpoints using text input and output modalities, provider-specific families and Google generation methods.
+  Venice function calling is read separately from vision, with explicit parameter lists taking precedence.
+  `Resolver.OutputLimits` reads capability restrictions and explicit output maxima from connection catalogs, including Google's native listing, with a shared five-second deadline and no redirects.
   It refuses another account's connection (`ErrNotFound`), and one at an address the account chose while `CustomAddressesAllowed` is false (`ErrAddressNotAllowed`).
 - **Provisioning (`provision.go`, ADR 0x027 §7):** `Provisioner` manages an account's connections for code acting on the account's behalf (handed to plugins as `plugins.Deps.ProviderConnections`).
   `Ensure` makes the connection called `Spec.Name` (ignoring case) what the spec says and enables `Spec.Models`, checking it as the routes do but without a password; when it already is as asked it writes nothing and calls no provider.

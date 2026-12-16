@@ -352,20 +352,20 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Pairing and startup also read the catalog. Only an explicit metadata refresh may contact providers.
-		var reported map[uuid.UUID]int
+		var reported map[uuid.UUID]models.ConnectionModelInfo
 		if request.IncludeOutputLimits && h.OutputLimits != nil {
 			reported = h.OutputLimits(ctx, userID, available)
 		}
 		choices := make([]map[string]any, 0, len(available))
 		for _, model := range available {
-			if model.Deleted || model.EffectiveKind() != models.ModelKindChat {
+			if model.Deleted || model.EffectiveKind() != models.ModelKindChat || reported[model.ID].CannotChat {
 				continue
 			}
 			// Preserve the actual provider maximum separately from the editable range.
 			// A missing maximum is unknown. Zero in a saved task still means use the default.
 			maximum := discordOutputLimit
 			var providerLimit *int
-			if limit := reported[model.ID]; limit > 0 {
+			if limit := reported[model.ID].OutputLimit; limit > 0 {
 				providerLimit = &limit
 				maximum = min(maximum, limit)
 			}
@@ -392,7 +392,7 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 				tiers = append(tiers, models.UtilityServiceTierPriority, models.UtilityServiceTierFlex)
 			}
 			choices = append(choices, map[string]any{
-				"id": model.ID, "name": model.Name, "provider": model.Provider, "connection": model.ConnectionName, "vision": model.VisionSupport,
+				"id": model.ID, "name": model.Name, "provider": model.Provider, "connection": model.ConnectionName, "vision": model.VisionSupport && !reported[model.ID].NoVision,
 				"reasoning_efforts": efforts, "service_tiers": tiers, "output_token_limits": limits,
 				"provider_output_limit": providerLimit, "min_output_tokens": models.MinTurnMaxOutputTokens, "max_output_tokens": maximum,
 			})

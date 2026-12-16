@@ -39,7 +39,10 @@ const (
 
 // ListedModel is one model a connection's provider offers.
 type ListedModel struct {
-	ID string `json:"id"`
+	// Some compatible listings mix text chat and specialist endpoints. Keep this
+	// distinction internal so an enabled row can still be removed by its owner.
+	nonChat bool
+	ID      string `json:"id"`
 	// OutputLimit is internal catalog metadata. Zero means the provider gave no explicit output maximum.
 	OutputLimit int `json:"-"`
 	// DisplayName is the provider's own name for the model, when it gives one.
@@ -69,13 +72,16 @@ type reportedCapabilities struct {
 	Name                string   `json:"name"`
 	SupportedParameters []string `json:"supported_parameters"`
 	Architecture        struct {
-		InputModalities []string `json:"input_modalities"`
+		InputModalities  []string `json:"input_modalities"`
+		OutputModalities []string `json:"output_modalities"`
 	} `json:"architecture"`
 	// An omitted flag leaves the Images choice unknown. A provider can also
 	// explicitly report false, which must survive the catalog lookup.
+	Type      string `json:"type"`
 	ModelSpec struct {
 		Capabilities struct {
-			SupportsVision *bool `json:"supportsVision"`
+			SupportsVision          *bool `json:"supportsVision"`
+			SupportsFunctionCalling *bool `json:"supportsFunctionCalling"`
 		} `json:"capabilities"`
 	} `json:"model_spec"`
 }
@@ -97,9 +103,20 @@ func listedFromOpenAI(id, raw string) ListedModel {
 			m.OutputLimit = limit
 		}
 	}
+	// A text prompt and a text answer are required even for the picture task.
+	// An omitted modality list carries no evidence against a chat model.
+	m.nonChat = (extra.Architecture.InputModalities != nil && !slices.Contains(extra.Architecture.InputModalities, "text")) ||
+		(extra.Architecture.OutputModalities != nil && !slices.Contains(extra.Architecture.OutputModalities, "text"))
+	switch extra.Type {
+	case "embedding", "embeddings", "image", "video", "audio", "tts", "stt", "upscale", "music":
+		m.nonChat = true
+	}
 	if extra.SupportedParameters != nil {
 		tools := slices.Contains(extra.SupportedParameters, "tools")
 		m.ToolSupport = &tools
+	} else {
+		// Venice reports function calls independently of pictures and structured output.
+		m.ToolSupport = extra.ModelSpec.Capabilities.SupportsFunctionCalling
 	}
 	if extra.Architecture.InputModalities != nil {
 		vision := slices.Contains(extra.Architecture.InputModalities, "image")
@@ -109,6 +126,33 @@ func listedFromOpenAI(id, raw string) ListedModel {
 		m.VisionSupport = extra.ModelSpec.Capabilities.SupportsVision
 	}
 	return m
+}
+
+// Both signed menus use the same exclusions. Google's compatible catalog
+// includes specialist families even when it omits native generation methods.
+// Keep these rules specific to the Google preset, never a custom model alias.
+func (model ListedModel) cannotReply(preset string) bool {
+	if model.nonChat {
+		return true
+	}
+	if preset == string(models.ModelProviderOpenAI) {
+		return openAICannotChat(model.ID) || strings.Contains(model.ID, "-search-api")
+	}
+	if preset != string(models.ModelProviderGoogle) {
+		return false
+	}
+	name := strings.TrimPrefix(model.ID, "models/")
+	for _, family := range []string{"aqa", "antigravity-", "deep-research-", "genie-", "imagen-", "lyria-", "nano-banana-", "veo-"} {
+		if strings.HasPrefix(name, family) {
+			return true
+		}
+	}
+	for _, specialist := range []string{"-embedding", "-tts", "-audio", "-live", "-transcribe", "-image", "-nano-banana", "-omni", "-decision", "-computer-use", "-streaming"} {
+		if strings.Contains(name, specialist) {
+			return true
+		}
+	}
+	return false
 }
 
 // ConnectError says why a provider could not be listed, as a stable code

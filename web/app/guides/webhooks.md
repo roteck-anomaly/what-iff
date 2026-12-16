@@ -90,7 +90,7 @@ In WhyNott, open a memory and press **Tab** to reach **Actions**. Choose **Archi
 
 **Agent Loop** and **Context depth** apply to the bot’s next replies. Extended gives a sandbox a larger context window while keeping its access restrictions. The Spending table estimates model costs from reported tokens. A dash means usage or prices were unavailable. Separate background tasks and media may add costs.
 
-A paired bridge can list your chat models and show the reasoning and background service options WhatIff supports for each one. It can also check your provider connections for output limits without generating a reply. You can set a custom limit from 16 to 32,768 tokens. A lower reported provider maximum reduces that range. When the maximum is unknown, the provider can still reject a setting. Choose the default to leave the limit up to WhatIff.
+A paired bridge can list your chat models and show the reasoning and background service options WhatIff supports for each one. It can check output limits and filter out known speech, embedding and other specialist models without generating a reply. A model can answer text without tools. Choose a model with image support for pictures. You can set a custom limit from 16 to 32,768 tokens. A lower reported provider maximum reduces that range. When the maximum is unknown, the provider can still reject a setting. Choose the default to leave the limit up to WhatIff.
 
 A `user` message answers like this:
 
