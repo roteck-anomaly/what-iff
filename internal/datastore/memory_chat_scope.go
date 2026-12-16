@@ -4,15 +4,18 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/theimaginaryfoundation/what-iff/ent"
 	entchat "github.com/theimaginaryfoundation/what-iff/ent/chat"
+	"github.com/theimaginaryfoundation/what-iff/ent/chatmessage"
 	"github.com/theimaginaryfoundation/what-iff/ent/memory"
 	entpersonality "github.com/theimaginaryfoundation/what-iff/ent/personality"
 	"github.com/theimaginaryfoundation/what-iff/ent/predicate"
 	entschema "github.com/theimaginaryfoundation/what-iff/ent/schema"
+	"github.com/theimaginaryfoundation/what-iff/ent/user"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 )
 
@@ -62,6 +65,36 @@ func (d *Datastore) ActiveMemoriesForReplay(ctx context.Context, userID, onlyCha
 }
 
 // ----[ Verified checkpoint notes ]----\
+
+// CheckpointUserMessages reads the original user text for this window from
+// the owned chat. Replies can paraphrase restricted recall, so neither replies
+// nor saved context, tool output or attachments enter the extraction request.
+func (d *Datastore) CheckpointUserMessages(ctx context.Context, chat *models.Chat, through time.Time, limit int) ([]string, error) {
+	query := d.dbClient.ChatMessage.Query().Where(
+		chatmessage.HasChatWith(entchat.ID(chat.ID), entchat.HasOwnerWith(user.ID(chat.UserID)),
+			entchat.HasPersonalityWith(entpersonality.ID(chat.PersonalityID), entpersonality.MemoryPrivacy(true))),
+		chatmessage.OriginEQ(chatmessage.OriginUser), chatmessage.SupersededAtIsNil(), chatmessage.SentAtLTE(through),
+		chatmessage.Or(chatmessage.ExcludeFromMemoryIsNil(), chatmessage.ExcludeFromMemoryEQ(false)),
+	)
+	if chat.LastCheckpointAt != nil {
+		query.Where(chatmessage.SentAtGTE(*chat.LastCheckpointAt))
+	}
+
+	// Match the live history budget. Read newest first so an overdue
+	// checkpoint cannot send an entire imported thread to the memory model.
+	rows, err := query.Order(ent.Desc(chatmessage.FieldSentAt), ent.Desc(chatmessage.FieldID)).
+		Limit(limit).Select(chatmessage.FieldMessage).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	messages := make([]string, 0, len(rows))
+	for index := len(rows) - 1; index >= 0; index-- {
+		if text := strings.TrimSpace(rows[index].Message); text != "" {
+			messages = append(messages, text)
+		}
+	}
+	return messages, nil
+}
 
 // NoteFacts loads only active, explicitly labelled facts. A missing row invalidates
 // the entire set. Summaries cannot act as leaf facts, which rules out cycles and

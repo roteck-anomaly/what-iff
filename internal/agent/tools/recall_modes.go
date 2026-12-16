@@ -903,7 +903,7 @@ func (t *RecallTool) lifecycleEvents(ctx context.Context, chat *models.Chat, a r
 		return t.fail(recallModeLifecycleEvents, err.Error())
 	}
 
-	filters := models.MemoryMergeEventFilters{ExcludeReverted: true, MinDate: window.Min, MaxDate: window.Max}
+	filters := models.MemoryMergeEventFilters{ForAgent: true, ExcludeReverted: true, MinDate: window.Min, MaxDate: window.Max}
 	if chat.IsSandboxed() {
 		id := chat.ID
 		filters.OnlyChatID = &id

@@ -371,9 +371,29 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 				}
 				body, err := io.ReadAll(request.Body)
 				assert.NoError(t, err)
-				assert.Equal(t, 1, strings.Count(string(body), fact.Content))
 				assert.NotContains(t, string(body), "UNVERIFIED")
 				assert.NotContains(t, string(body), "previous_response_id")
+
+				// Only extraction sees the user's words. The model can request
+				// User scope, but both facts must reach grouping as local.
+				if strings.Contains(string(body), "MemoryExtraction") {
+					assert.Contains(t, string(body), "My cup is blue")
+					assert.NotContains(t, string(body), fact.Content)
+					_, _ = io.WriteString(writer, responseTextJSONBody("resp_extract", `{\"memories\":[{\"content\":\"Blue cup\",\"scope\":\"User\",\"confidence\":\"high\"},{\"content\":\"Cup is blue\",\"scope\":\"Chat\",\"confidence\":\"high\"}]}`))
+					return
+				}
+				assert.NotContains(t, string(body), "My cup is blue")
+				if strings.Contains(string(body), "MemoryMergeGrouping") {
+					assert.NotContains(t, string(body), fact.Content)
+					assert.Equal(t, 2, strings.Count(string(body), "[scope=Chat]"))
+					_, _ = io.WriteString(writer, responseTextJSONBody("resp_group", `{\"groups\":[{\"member_indices\":[0,1],\"relation\":\"merge\",\"canonical_content\":\"Owns a blue cup\",\"scope\":\"Chat\",\"confidence\":\"high\"}]}`))
+					return
+				}
+
+				// The note writer sees the complete verified set, including
+				// the stored result of the local fold and the public fact.
+				assert.Equal(t, 1, strings.Count(string(body), fact.Content))
+				assert.Contains(t, string(body), "Owns a blue cup")
 				_, _ = io.WriteString(writer, responseTextJSONBody("resp_notes", `{\"summary\":\"Likes tea\",\"scratchpad\":\"Offer tea\"}`))
 			}))
 			defer server.Close()
@@ -381,7 +401,9 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 			embeddingClient := openai.NewClient(option.WithAPIKey("test-key"), option.WithBaseURL(server.URL))
 			agent.memoryTool = tools.NewVectorStoreMemoryTool(store, &embeddingClient, zap.NewNop())
 
-			message, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "UNVERIFIED conversation", Origin: models.MessageOriginUser})
+			_, err = store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "UNVERIFIED excluded turn", Origin: models.MessageOriginUser, ExcludeFromMemory: true})
+			require.NoError(t, err)
+			message, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "My cup is blue", Origin: models.MessageOriginUser})
 			require.NoError(t, err)
 			reply, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "UNVERIFIED reply", Origin: models.MessageOriginAssistant})
 			require.NoError(t, err)
@@ -403,6 +425,14 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 			require.Equal(t, "Offer tea", loaded.Scratchpad)
 			require.Equal(t, 1, loaded.CheckpointUserMessageCount)
 			require.NotNil(t, loaded.LastCheckpointAt)
+			local, err := client.Memory.Query().Where(entmemory.ScopeEQ(entmemory.ScopeChat)).Only(ctx)
+			require.NoError(t, err)
+			require.Equal(t, "Owns a blue cup", local.Content)
+			require.NotNil(t, local.Audience)
+			require.Equal(t, string(models.MemoryVisibilityLocal), local.Audience.Visibility)
+			require.Equal(t, chat.PersonalityID, local.Audience.PersonalityID)
+			require.Contains(t, loaded.NoteMemoryIDs, local.ID)
+			require.Contains(t, loaded.NoteMemoryIDs, fact.ID)
 		})
 	}
 }

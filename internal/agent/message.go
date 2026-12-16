@@ -3495,7 +3495,7 @@ func (a *Agent) postMessageProcessing(ctx context.Context, userID uuid.UUID, cha
 // skipped checkpoint leaves notices only for steps whose later success can clear them.
 func checkpointNoticeSteps(chat *models.Chat) []models.BackgroundStep {
 	if chat != nil && chat.MemoryPrivacy {
-		return []models.BackgroundStep{models.BackgroundStepSummary, models.BackgroundStepScratchpad}
+		return []models.BackgroundStep{models.BackgroundStepSummary, models.BackgroundStepScratchpad, models.BackgroundStepMemory}
 	}
 	steps := []models.BackgroundStep{models.BackgroundStepSummary}
 	runScratchpad, _ := checkpointSteps(chat, false)

@@ -97,6 +97,8 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
   `RecallResultCanReplay` excludes mixed memory results, summaries and distilled answers from historical tool output, where the individual permissions cannot be checked.
   Protected summaries also require every source to pass the destination check.
   The scratchpad tool refuses free-form appends for a personality using memory privacy.
+  The archive and update tools can only change this bot's own local chat facts when privacy is enabled.
+  Lifecycle searches mark the request as agent-facing so the datastore can withhold unverified audit text.
   The audience can only narrow access after the existing ownership, retrieval and sandbox checks.
   The origin lookup for a shared fact outside its source chat returns the fact without the surrounding messages.
   Unlabelled records retain the existing scope rules.

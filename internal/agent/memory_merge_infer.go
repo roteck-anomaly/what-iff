@@ -570,8 +570,11 @@ func sourceMembersForGroup(group models.MemoryMergeGroupProposal, candidates []m
 //
 // Plan structs treat Group as immutable after planning — do not mutate shared proposals in place.
 type memoryCompactionPlan struct {
-	Folds []memoryFoldPlan
-	Links []memoryLinkPlan
+	// Only protected checkpoints track the source IDs for their next notes.
+	// Successful folds replace the retired IDs with the survivor's ID.
+	CheckpointSources map[uuid.UUID]bool
+	Folds             []memoryFoldPlan
+	Links             []memoryLinkPlan
 }
 
 // memoryFoldPlan is one consolidate/create action ready for PersistMemoryMergeGroup.

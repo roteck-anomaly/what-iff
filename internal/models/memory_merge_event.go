@@ -47,6 +47,8 @@ type MemoryMergeSourceMember struct {
 // MemoryMergeEventFilters narrows ListMemoryMergeEvents. All fields are optional; a zero value
 // applies no filtering beyond the caller's userID.
 type MemoryMergeEventFilters struct {
+	// Find Context cannot use the owner's unrestricted audit view.
+	ForAgent         bool `json:"-"`
 	Query            *string
 	SurvivorMemoryID *uuid.UUID
 	MinDate, MaxDate *time.Time
@@ -59,6 +61,8 @@ type MemoryMergeEventFilters struct {
 }
 
 type MemoryMergeEvent struct {
+	// Only the immediate link result carries every ID for checkpoint verification.
+	LinkedMemoryIDs  []uuid.UUID     `json:"-"`
 	ID               uuid.UUID       `json:"id"`
 	SurvivorMemoryID uuid.UUID       `json:"survivor_memory_id"`
 	MergeType        MemoryMergeType `json:"merge_type"`

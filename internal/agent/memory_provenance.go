@@ -150,6 +150,11 @@ func decodeExtractedMemories(chatCtx *chatContext, raw []byte) ([]models.Extract
 		if err := json.Unmarshal(raw, &relay); err != nil {
 			return nil, err
 		}
+		// An omitted array is not a successful empty extraction. Preserve
+		// that distinction when translating the relay-specific response.
+		if relay.Memories == nil {
+			return nil, nil
+		}
 		return relay.ToExtracted(), nil
 	}
 	var out models.ExtractedMemoryResponse

@@ -32,6 +32,7 @@ The one save path for what agents keep (ADR 0x059): store a memory, then file th
 ## Non-obvious decisions
 
 - The memory is always stored, so recall by meaning is unchanged; pages are an index by name on top.
+- A saved row carrying a visibility rule returns its actual stored scope and skips entity filing, even if the tool requested account-wide storage.
 - No page is touched for a thread-scoped memory, in a sandboxed chat, for an external (Discord relay) memory, or when the content reads like a log entry (`LooksLikeLogEntry`: only the opening is checked).
 - Subjects naming the user or the assistant get no page (skipped with `ReasonSelf`; `NoEntitiesSelf` when nothing else is left): "user", "me", "you" and the like, plus `Request.UserName` (and its first word) and `Request.AssistantName`.
   They do not count toward the three.

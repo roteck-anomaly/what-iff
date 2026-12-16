@@ -479,7 +479,10 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   Earlier raw Find Context results with memory material and `update_memory` confirmations cannot reintroduce the text through tool replay.
 - **Verified checkpoint notes** in `conversation_summary.go` use an isolated memory model request for both provider paths when `Chat.MemoryPrivacy` is set.
   Only fresh, explicitly labelled facts enter the request, including the verified sources of previous notes.
-  The checkpoint skips free-form extraction and leaves the window unchanged if the entire input set cannot be verified.
+  A separate extraction request sees only user text from this checkpoint window and respects the turn and history memory switches.
+  New facts and the verified local subset enter grouping without the previous response, shared recall or persona instructions.
+  The plan follows committed survivors and linked rows and removes retired IDs before reloading the facts for both notes.
+  A failed protected write or an unverifiable source set leaves the checkpoint window unchanged.
   Personality overrides cannot substitute raw scratchpad prose.
 - **Sandboxed chats:** `sandbox_context.go` assembles context for a chat whose `Chat.ContextScope` is `sandbox` (`Chat.IsSandboxed()`); the tool-side rules are in `internal/agent/tools/sandbox.go`.
   A sandboxed chat is one that strangers can talk in (for example a Discord thread): it cannot read anything outside itself and has a locked-down tool set.

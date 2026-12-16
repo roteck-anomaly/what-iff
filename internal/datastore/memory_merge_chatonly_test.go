@@ -193,3 +193,82 @@ func TestListMemoryMergeEvents_OnlyChatID_ShowsFoldsOfThisChatsMemories(t *testi
 	require.True(t, ok)
 	require.Equal(t, mine, ev.SurvivorMemoryID)
 }
+
+// ----[ Protected checkpoint writes ]----\
+
+// Chat scope alone is insufficient. Even in one conversation, a shared
+// memory must never be rewritten, linked or retired by local extraction.
+func TestProtectedCheckpointFoldsAndLinks(t *testing.T) {
+	// Assigning the personality reads the complete chat row, including
+	// the import columns absent from the smaller merge fixture.
+	store, cleanup := newTestDatastore(t, createMemoryImportTestSchema, alterChatsTableForAgentJobTests, createCompactionEventTestSchema, createMemoryMergeEventTestSchema)
+	defer cleanup()
+	ctx := context.Background()
+	userID, chatID, otherChatID, personalityID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	createTestUser(t, store, userID)
+	createTestChat(t, store, chatID, userID)
+	createTestChat(t, store, otherChatID, userID)
+	createTestPersonality(t, store, personalityID, userID)
+	require.NoError(t, store.dbClient.Chat.UpdateOneID(chatID).SetPersonalityID(personalityID).Exec(ctx))
+	public := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPublic}
+	shared, err := store.CreateMemory(ctx, userID, models.Memory{ChatID: chatID, Content: "Shared", Scope: "Chat", Audience: &public}, nil, personalityID)
+	require.NoError(t, err)
+
+	// A direct save and a new checkpoint row both stay local, regardless
+	// of the scope requested by the model.
+	first, err := store.CreateMemory(ctx, userID, models.Memory{ChatID: chatID, Content: "Coffee", Scope: "User"}, nil, personalityID)
+	require.NoError(t, err)
+	require.Equal(t, entmemory.ScopeChat, first.Scope)
+	require.NotNil(t, first.Audience)
+	require.Equal(t, string(models.MemoryVisibilityLocal), first.Audience.Visibility)
+	second, err := store.PersistMemoryMergeGroup(ctx, userID, chatID, chatOnlyGroup("Likes coffee", "User"), 1, nil, nil, nil, personalityID, nil, nil, WithLocalCheckpoint())
+	require.NoError(t, err)
+	require.Equal(t, models.MemoryLevelThread, second.Level)
+	require.NotNil(t, second.Audience)
+	require.Equal(t, models.MemoryVisibilityLocal, second.Audience.Visibility)
+
+	// Check the actual target IDs even when a caller omits a protected
+	// target from its audit details or tries the ordinary merge path.
+	sources := []models.MemoryMergeSourceMember{{MemoryID: &first.ID, Content: first.Content}, {MemoryID: &second.ID, Content: second.Content}}
+	group := chatOnlyGroup("Likes coffee", "Chat")
+	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, []uuid.UUID{shared.ID}, nil, personalityID, sources, nil, WithLocalCheckpoint())
+	require.ErrorIs(t, err, ErrInvalidRequestBody)
+	_, err = store.PersistMemoryLinkGroup(ctx, userID, chatID, "Chat", "Mixed", []uuid.UUID{first.ID, shared.ID}, nil, sources, nil, personalityID, WithLocalCheckpoint())
+	require.ErrorIs(t, err, ErrInvalidRequestBody)
+	_, err = store.PersistMemoryMergeGroup(ctx, userID, otherChatID, group, 2, &first.ID, []uuid.UUID{second.ID}, nil, uuid.Nil, sources, nil)
+	require.ErrorIs(t, err, ErrInvalidRequestBody)
+	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 1, nil, nil, nil, personalityID, nil, nil)
+	require.ErrorIs(t, err, ErrInvalidRequestBody)
+
+	// A valid fold leaves the survivor local. Every newly linked fact
+	// gets its own grant and ID so both can be verified in the next note.
+	survivor, err := store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, []uuid.UUID{second.ID}, nil, personalityID, sources, nil, WithLocalCheckpoint())
+	require.NoError(t, err)
+	require.Equal(t, first.ID, survivor.ID)
+	require.Equal(t, models.MemoryVisibilityLocal, survivor.Audience.Visibility)
+	event, err := store.PersistMemoryLinkGroup(ctx, userID, chatID, "User", "Coffee", []uuid.UUID{first.ID}, []LinkGroupNewMember{{Content: "Blue mug"}}, sources[:1], nil, personalityID, WithLocalCheckpoint())
+	require.NoError(t, err)
+	require.Len(t, event.LinkedMemoryIDs, 2)
+	linked, err := store.NoteFacts(ctx, userID, personalityID, event.LinkedMemoryIDs)
+	require.NoError(t, err)
+	require.Len(t, linked, 2)
+	for _, fact := range linked {
+		require.Equal(t, chatID, fact.ChatID)
+		require.Equal(t, models.MemoryVisibilityLocal, fact.Audience.Visibility)
+	}
+
+	// The owner keeps the original audit trail. Agent search cannot
+	// reproduce the old text, including after a permission change.
+	ownerHistory, err := store.ListMemoryMergeEvents(ctx, userID, 1, 20, models.MemoryMergeEventFilters{})
+	require.NoError(t, err)
+	require.Equal(t, 2, ownerHistory.TotalCount)
+	agentHistory, err := store.ListMemoryMergeEvents(ctx, userID, 1, 20, models.MemoryMergeEventFilters{ForAgent: true})
+	require.NoError(t, err)
+	require.Zero(t, agentHistory.TotalCount)
+	require.Empty(t, agentHistory.Results)
+	require.NoError(t, store.SetMemoryAudience(ctx, userID, first.ID, public))
+	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, nil, nil, personalityID, sources[:1], nil, WithLocalCheckpoint())
+	require.ErrorIs(t, err, ErrInvalidRequestBody)
+}
+
+// ------- /

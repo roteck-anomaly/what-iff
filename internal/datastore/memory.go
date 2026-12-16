@@ -280,6 +280,7 @@ func (d *Datastore) CreateMemory(ctx context.Context, userID uuid.UUID, mem mode
 				),
 			).
 			Select(entchat.FieldContextScope).
+			WithPersonality(func(query *ent.PersonalityQuery) { query.Select(entpersonality.FieldMemoryPrivacy) }).
 			Only(ctx)
 		if ent.IsNotFound(err) {
 			d.logger.Error(i18n.T2("memory.chat_not_found_or_unauthorized", "ChatID", mem.ChatID.String(), "UserID", userID.String()))
@@ -294,6 +295,13 @@ func (d *Datastore) CreateMemory(ctx context.Context, userID uuid.UUID, mem mode
 				d.logger.Error(i18n.T("tx.rollback_failed"), zap.Error(rerr))
 			}
 			return nil, err
+		}
+		// A tool or an imported conversation can also create memories outside
+		// checkpoint processing. The bot's current setting owns that decision,
+		// even if a model asked for account-wide scope or a turn started earlier.
+		if personality := chatRow.Edges.Personality; personality != nil && personality.MemoryPrivacy && mem.Audience == nil {
+			mem.Scope = string(memory.ScopeChat)
+			mem.Audience = &models.MemoryAudience{UserID: userID, PersonalityID: personality.ID, Visibility: models.MemoryVisibilityLocal}
 		}
 		// Whatever the caller asked for, a memory written from a sandboxed chat is Chat-scoped:
 		// nothing a sandbox learns reaches the owner's account, however the write got here.

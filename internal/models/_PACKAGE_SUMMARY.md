@@ -81,6 +81,8 @@
   `Memory.NoteReadableBy` requires all original facts to pass their current audience, pin and scope checks.
   `Chat.NoteMemoryIDs` carries the verified dependencies into the next checkpoint without copying the text.
   The audience stays out of API JSON.
+  `MemoryMergeEvent.LinkedMemoryIDs` gives a protected checkpoint the committed IDs for all linked facts.
+  `MemoryMergeEventFilters.ForAgent` distinguishes tool searches from the owner’s audit view.
 - **Agent memory archive (ADR 0x036):** `MemoryMergeTypeArchive` is the merge-event type for an `archive_memory` archive, and `MemoryArchival` (personality, conversation, reason; `MaxMemoryArchiveReasonRunes`) is carried on the event as `Archival`.
   `Memory.ArchivedAt` / `ArchivedByPersonalityID` / `ArchivedByChatID` are set while an agent's archive stands (the memory is then inactive).
 - **Memory provenance:** `provenance.go` defines `MemoryProvenance` (`user`, the default, or `external`: learned from people outside the account in a Discord relay thread, unverified) and `MemoryOrigin` (provenance plus the Discord speaker).

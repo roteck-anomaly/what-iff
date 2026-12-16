@@ -114,6 +114,11 @@ func (s *Service) Save(ctx context.Context, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("failed to create memory: %w", err)
 	}
+	// The datastore can narrow an agent's request to a protected local
+	// memory. Never copy that text into an account-wide entity page.
+	if mem.Audience != nil {
+		return Result{MemoryID: mem.ID, Content: content, Scope: string(mem.Scope)}, nil
+	}
 	res := Result{MemoryID: mem.ID, Content: content, Scope: req.Scope}
 	res.Entities, res.Note = s.fileUnder(ctx, req)
 	return res, nil

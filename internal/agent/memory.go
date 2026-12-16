@@ -425,11 +425,18 @@ func (a *Agent) applyMemoryCompactionPlan(
 	plan memoryCompactionPlan,
 	compactionEventID *uuid.UUID,
 	sandboxed bool,
-) {
+) bool {
+	// Ordinary compaction remains best-effort. A protected checkpoint cannot
+	// advance its window using just the groups that happened to succeed.
+	protected := plan.CheckpointSources != nil
 	for _, fold := range plan.Folds {
 		var embedding []float32
 		if fold.NeedsEmbedding {
 			vec, err := a.memoryTool.CreateEmbedding(ctx, fold.Group.CanonicalContent)
+			if protected && err != nil {
+				a.logger.Warn("failed to embed local checkpoint fact", zap.Error(err))
+				return false
+			}
 			switch {
 			case err != nil && fold.SurvivorID == nil:
 				a.logger.Error("failed to create embedding for merged memory group", zap.Error(err))
@@ -446,7 +453,11 @@ func (a *Agent) applyMemoryCompactionPlan(
 		// adopt the canonical phrasing when embedding is set and the survivor is not starred);
 		// new-only groups (no survivor) create the row and attach it to compaction.created_memories
 		// with no merge event — collapsing brand-new extractions does not change existing agent state.
-		if _, err := a.ds.PersistMemoryMergeGroup(
+		options := foldMemberOptions(fold, sandboxed)
+		if protected {
+			options = append(options, datastore.WithLocalCheckpoint())
+		}
+		survivor, err := a.ds.PersistMemoryMergeGroup(
 			ctx,
 			userID,
 			chatID,
@@ -458,9 +469,19 @@ func (a *Agent) applyMemoryCompactionPlan(
 			activePersonalityID,
 			fold.SourceMembers,
 			compactionEventID,
-			foldMemberOptions(fold, sandboxed)...,
-		); err != nil {
+			options...,
+		)
+		if err != nil {
 			a.logger.Error("failed to persist memory merge group", zap.Error(err))
+		}
+		if protected {
+			if err != nil || survivor == nil {
+				return false
+			}
+			for _, retiredID := range fold.AbsorbIDs {
+				delete(plan.CheckpointSources, retiredID)
+			}
+			plan.CheckpointSources[survivor.ID] = true
 		}
 	}
 
@@ -470,6 +491,9 @@ func (a *Agent) applyMemoryCompactionPlan(
 			vec, err := a.memoryTool.CreateEmbedding(ctx, member.Content)
 			if err != nil {
 				a.logger.Error("failed to embed link-group member", zap.Error(err))
+				if protected {
+					return false
+				}
 				continue
 			}
 			newMembers = append(newMembers, datastore.LinkGroupNewMember{
@@ -482,7 +506,11 @@ func (a *Agent) applyMemoryCompactionPlan(
 		if len(link.ExistingIDs)+len(newMembers) < 2 {
 			continue
 		}
-		if _, err := a.ds.PersistMemoryLinkGroup(
+		options := mergeOptions(sandboxed)
+		if protected {
+			options = append(options, datastore.WithLocalCheckpoint())
+		}
+		event, err := a.ds.PersistMemoryLinkGroup(
 			ctx,
 			userID,
 			chatID,
@@ -493,9 +521,19 @@ func (a *Agent) applyMemoryCompactionPlan(
 			link.SourceMembers,
 			compactionEventID,
 			activePersonalityID,
-			mergeOptions(sandboxed)...,
-		); err != nil {
+			options...,
+		)
+		if err != nil {
 			a.logger.Error("failed to persist memory link group", zap.Error(err))
 		}
+		if protected {
+			if err != nil || event == nil {
+				return false
+			}
+			for _, memoryID := range event.LinkedMemoryIDs {
+				plan.CheckpointSources[memoryID] = true
+			}
+		}
 	}
+	return true
 }

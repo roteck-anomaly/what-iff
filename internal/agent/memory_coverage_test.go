@@ -314,6 +314,9 @@ func TestApplyMemoryCompactionPlan_NewFoldCarriesTheNewMembersOrigin(t *testing.
 		NewOrigin: &origin,
 	}}}
 	mock.ExpectBegin()
+	// This ordinary relay has no protected personality. The membership
+	// check precedes the original insert and its speaker assertions.
+	mock.ExpectQuery("SELECT .* FROM `personalities` .*memory_privacy").WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectExec("INSERT INTO `memories` .*`provenance`.*`source_speaker`").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 			"external", "alice", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).

@@ -149,6 +149,14 @@ func (t *ArchiveMemoryTool) Archive(ctx context.Context, chat *models.Chat, exte
 // personality. On an external turn only an external memory qualifies. The memory's own state
 // (starred, already inactive, a summary) is the datastore's check.
 func memoryNotArchivableHere(chat *models.Chat, external bool, mem *models.Memory) string {
+	// Both archive_memory and update_memory use this check. A grant to
+	// recall a shared fact never grants permission to rewrite or retire it.
+	if chat.MemoryPrivacy || mem.Audience != nil {
+		if !chat.MemoryPrivacy || mem.Audience == nil || mem.Audience.Visibility != models.MemoryVisibilityLocal ||
+			memoryScopeOf(mem) != MemoryScopeChat || !memoryReadableBy(chat, mem) {
+			return "only local memories from this conversation can be changed here"
+		}
+	}
 	if external && !mem.Provenance.IsExternal() {
 		return "in a relayed thread only memories learned from people in it can be archived; this one is the user's own"
 	}

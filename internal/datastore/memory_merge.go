@@ -11,9 +11,11 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"github.com/theimaginaryfoundation/what-iff/ent"
+	entchat "github.com/theimaginaryfoundation/what-iff/ent/chat"
 	"github.com/theimaginaryfoundation/what-iff/ent/embedding"
 	"github.com/theimaginaryfoundation/what-iff/ent/memory"
 	entmerge "github.com/theimaginaryfoundation/what-iff/ent/memorymergeevent"
+	"github.com/theimaginaryfoundation/what-iff/ent/personality"
 	entschema "github.com/theimaginaryfoundation/what-iff/ent/schema"
 	"github.com/theimaginaryfoundation/what-iff/ent/user"
 	"github.com/theimaginaryfoundation/what-iff/internal/i18n"
@@ -30,9 +32,79 @@ import (
 type MergeGroupOption func(*mergeGroupOptions)
 
 type mergeGroupOptions struct {
-	chatOnly  bool
-	newOrigin *models.MemoryOrigin
+	localCheckpoint bool
+	chatOnly        bool
+	newOrigin       *models.MemoryOrigin
 }
+
+// ----[ Visibility boundaries for automatic folds and links ]----\
+
+// WithLocalCheckpoint marks a plan built only from this chat's local facts.
+// A regular checkpoint that started before privacy was enabled cannot claim
+// this permission merely because the chat now belongs to a protected bot.
+func WithLocalCheckpoint() MergeGroupOption {
+	return func(options *mergeGroupOptions) {
+		options.localCheckpoint = true
+		options.chatOnly = true
+	}
+}
+
+// mergeAudienceTx checks the current bot and locks the existing members in ID
+// order before any survivor is rewritten, linked or retired. An ordinary merge
+// cannot absorb a labelled fact, even if the caller left it out of its audit list.
+func mergeAudienceTx(ctx context.Context, transaction *ent.Tx, userID, chatID, personalityID uuid.UUID, local bool, existingIDs []uuid.UUID, sources []models.MemoryMergeSourceMember) (*entschema.MemoryAudience, error) {
+	protectedID, err := transaction.Chat.Query().Where(entchat.ID(chatID), entchat.HasOwnerWith(user.ID(userID))).
+		QueryPersonality().Where(personality.MemoryPrivacy(true)).OnlyID(ctx)
+	if err != nil && !ent.IsNotFound(err) {
+		return nil, err
+	}
+	if local != (protectedID != uuid.Nil) || (local && protectedID != personalityID) {
+		return nil, ErrInvalidRequestBody
+	}
+
+	var audience *entschema.MemoryAudience
+	if local {
+		audience = &entschema.MemoryAudience{PersonalityID: personalityID, Visibility: string(models.MemoryVisibilityLocal)}
+	}
+	if len(existingIDs) == 0 {
+		return audience, nil
+	}
+	query := transaction.Memory.Query().Where(memory.OwnerID(userID), memory.IDIn(existingIDs...))
+	if local {
+		query.Where(memory.HasChatWith(entchat.ID(chatID)), memory.ScopeEQ(memory.ScopeChat), memory.StatusEQ(memory.StatusActive))
+	}
+	rows, err := query.Order(ent.Asc(memory.FieldID)).Modify(lockRowsForUpdate).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if local && len(rows) != len(existingIDs) {
+		return nil, ErrInvalidRequestBody
+	}
+
+	// Compare the text actually used by the grouping request with the locked
+	// row. A concurrent edit or a grant change cancels this group as a unit.
+	originalText := make(map[uuid.UUID]string)
+	for _, source := range sources {
+		if source.MemoryID != nil {
+			originalText[*source.MemoryID] = source.Content
+		}
+	}
+	for _, row := range rows {
+		if row.SummarySources != nil || (!local && row.Audience != nil) {
+			return nil, ErrInvalidRequestBody
+		}
+		if local {
+			text, included := originalText[row.ID]
+			if !included || text != strings.TrimSpace(row.Content) || row.Audience == nil || row.Audience.PersonalityID != personalityID ||
+				row.Audience.Visibility != audience.Visibility || (row.PinnedPersonalityID != nil && *row.PinnedPersonalityID != personalityID) {
+				return nil, ErrInvalidRequestBody
+			}
+		}
+	}
+	return audience, nil
+}
+
+// ------- /
 
 // WithNewMemberOrigin sets the provenance and speaker of the group's new (not yet stored)
 // members, already combined across them (models.MergeOrigins). A new-only group is created with
@@ -126,16 +198,19 @@ func (d *Datastore) PersistMemoryMergeGroup(
 	if group.Scope != string(memory.ScopeUser) && group.Scope != string(memory.ScopeChat) || mergeOpts.chatOnly {
 		targetScope = memory.ScopeChat
 	}
+	existingIDs := append([]uuid.UUID(nil), absorbMemoryIDs...)
+	if survivorMemoryID != nil && *survivorMemoryID != uuid.Nil {
+		existingIDs = append(existingIDs, *survivorMemoryID)
+	}
 	if mergeOpts.chatOnly {
-		var existingIDs []uuid.UUID
-		if survivorMemoryID != nil && *survivorMemoryID != uuid.Nil {
-			existingIDs = append(existingIDs, *survivorMemoryID)
-		}
-		existingIDs = append(existingIDs, absorbMemoryIDs...)
 		if err := ensureMemoriesCreatedInChatTx(ctx, tx, userID, chatID, existingIDs); err != nil {
 			_ = tx.Rollback()
 			return nil, err
 		}
+	}
+	audience, err := mergeAudienceTx(ctx, tx, userID, chatID, activePersonalityID, mergeOpts.localCheckpoint, existingIDs, sourceMembers)
+	if err != nil {
+		return nil, rollbackWith(tx, d.logger, err)
 	}
 	confidence := group.Confidence
 	if confidence == "" {
@@ -214,7 +289,7 @@ func (d *Datastore) PersistMemoryMergeGroup(
 		extract.Provenance = mergeOpts.newOrigin.Provenance
 		extract.Speaker = mergeOpts.newOrigin.Speaker
 	}
-	mem, createErr := d.createMergedMemory(ctx, tx, userID, chatID, extract, embeddingVector, activePersonalityID, targetScope, now, compactionEventID)
+	mem, createErr := d.createMergedMemory(ctx, tx, userID, chatID, extract, embeddingVector, activePersonalityID, targetScope, now, compactionEventID, audience)
 	if createErr != nil {
 		_ = tx.Rollback()
 		return nil, createErr
@@ -293,6 +368,11 @@ func (d *Datastore) PersistMemoryLinkGroup(
 		}
 	}
 
+	audience, err := mergeAudienceTx(ctx, tx, userID, chatID, activePersonalityID, linkOpts.localCheckpoint, existingMemberIDs, sourceMembers)
+	if err != nil {
+		return nil, rollbackWith(tx, d.logger, err)
+	}
+
 	// New members follow the same auto-pin rule as any other new memory; existing members keep
 	// whatever pin they already have.
 	var pinnedPersonalityID *uuid.UUID
@@ -320,6 +400,9 @@ func (d *Datastore) PersistMemoryLinkGroup(
 			SetLinkGroupID(linkGroupID).
 			SetCreatedAt(now).
 			SetUpdatedAt(now)
+		if audience != nil {
+			create.SetAudience(audience)
+		}
 		if targetScope == memory.ScopeChat {
 			create = create.SetChatID(chatID)
 		}
@@ -406,7 +489,11 @@ func (d *Datastore) PersistMemoryLinkGroup(
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return toMemoryMergeEventModel(event), nil
+	// Supply all committed IDs to this checkpoint, including the linked
+	// facts created after the planning model returned its list of indices.
+	result := toMemoryMergeEventModel(event)
+	result.LinkedMemoryIDs = allMemberIDs
+	return result, nil
 }
 
 // lockRowsForUpdate is a query modifier that locks the selected rows until the transaction ends
@@ -760,6 +847,7 @@ func (d *Datastore) createMergedMemory(
 	targetScope memory.Scope,
 	now time.Time,
 	compactionEventID *uuid.UUID,
+	audience *entschema.MemoryAudience,
 ) (*models.Memory, error) {
 	confidence := extract.Confidence
 	if confidence == "" {
@@ -778,6 +866,9 @@ func (d *Datastore) createMergedMemory(
 		SetCreatedAt(now).
 		SetUpdatedAt(now)
 
+	if audience != nil {
+		create.SetAudience(audience)
+	}
 	if extract.BatchDuplicateCount > 1 {
 		create = create.SetChainMetadata(&entschema.MemoryChainMetadata{
 			DuplicateCount:          extract.BatchDuplicateCount,
@@ -838,6 +929,19 @@ func (d *Datastore) ListMemoryMergeEvents(ctx context.Context, userID uuid.UUID,
 	}
 	if pageSize < 1 {
 		pageSize = 20
+	}
+
+	// The owner's audit history includes old wording, retired members and
+	// free-form reasons with no complete list of current grants. Even another
+	// bot on this account must not search it by keyword or see matching counts.
+	if filters.ForAgent {
+		protected, err := d.dbClient.Personality.Query().Where(personality.HasUserWith(user.ID(userID)), personality.MemoryPrivacy(true)).Exist(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if protected {
+			return &models.PaginatedResponse{Page: pageNum, Results: []any{}}, nil
+		}
 	}
 
 	// Merge history is relationships that changed existing agent state (folds + links).

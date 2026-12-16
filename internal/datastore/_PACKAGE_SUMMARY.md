@@ -25,6 +25,10 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
     `CreateMemory` and `SetMemoryAudience` can save an internal visibility rule for one owned personality, with exact chat IDs validated against both owner and personality for Restricted.
     `toMemoryModel` restores the rule using the memory's owner ID and leaves the owner DM unverified.
     The first audience also enables persistent note verification for its personality.
+    Further unlabelled saves from its conversations receive Chat scope and a Local audience.
+    `CheckpointUserMessages` reads only eligible user text from the current chat window.
+    `WithLocalCheckpoint` requires the chat's current protected personality and locks the local facts for comparison before each fold or link.
+    Ordinary merges reject labelled targets and the owner's full lifecycle history stays out of agent searches on accounts using memory privacy.
     `SaveCheckpointNotes` binds both generated notes to the same source revisions and advances the window in the same transaction.
     `GetChat` rechecks the exact text, complete source list and current permissions before returning a summary or scratchpad.
     A sandbox reads only its own scratchpad and thread facts.
