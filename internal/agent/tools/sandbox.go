@@ -2,6 +2,8 @@ package tools
 
 import (
 	"fmt"
+	"slices"
+
 	"github.com/google/uuid"
 
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
@@ -30,20 +32,44 @@ func sandboxedNote(what string) string {
 		"It can use only this conversation, the memories created in it and the files uploaded to it.", what)
 }
 
-// memoryReadableBy reports whether chat may read m, looked up by id. A chat that is not sandboxed
-// reads everything it owns. A sandboxed chat reads only a Chat-scoped memory or checkpoint summary
-// of this conversation; anything else (a User-scoped memory, another conversation's memory or
-// summary, an unknown scope) is refused.
-func memoryReadableBy(chat *models.Chat, m *models.Memory) bool {
-	if m == nil {
+// memoryReadableBy applies the same restrictions to direct lookups, search hits and related
+// memories before their contents can reach either the answering model or a search distiller.
+func memoryReadableBy(chat *models.Chat, memory *models.Memory) bool {
+	if chat == nil || memory == nil {
 		return false
 	}
-	if !chat.IsSandboxed() {
+
+	// A sandbox can only read its own thread memories and checkpoint summaries. Even an
+	// explicitly public fact cannot grant access to a different conversation through this check.
+	if chat.IsSandboxed() {
+		scope := memoryScopeOf(memory)
+		if chat.ID == uuid.Nil || memory.ChatID != chat.ID || (scope != MemoryScopeChat && scope != memoryScopeSummary) {
+			return false
+		}
+	}
+
+	// Existing records carry no audience. For a labelled fact, require a known destination
+	// and an exact account and personality match before considering the individual rule.
+	audience := memory.Audience
+	if audience == nil {
 		return true
 	}
-	switch memoryScopeOf(m) {
-	case MemoryScopeChat, memoryScopeSummary:
-		return m.ChatID == chat.ID
+	if chat.ID == uuid.Nil || chat.UserID == uuid.Nil || chat.PersonalityID == uuid.Nil ||
+		chat.UserID != audience.UserID || chat.PersonalityID != audience.PersonalityID {
+		return false
+	}
+
+	// Only Restricted consults the allow-list. Old selections cannot expand Private or Local
+	// after a change, and a channel grant cannot implicitly include its child threads.
+	switch audience.Visibility {
+	case models.MemoryVisibilityPrivate:
+		return chat.ID == audience.OwnerDMChatID
+	case models.MemoryVisibilityRestricted:
+		return chat.ID == audience.OwnerDMChatID || slices.Contains(audience.AllowedChatIDs, chat.ID)
+	case models.MemoryVisibilityLocal:
+		return chat.ID == memory.ChatID
+	case models.MemoryVisibilityPublic:
+		return true
 	default:
 		return false
 	}

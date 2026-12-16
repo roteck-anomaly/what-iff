@@ -15,6 +15,29 @@ const (
 	MemoryLevelSummary     MemoryLevel = "summary"
 )
 
+// MemoryVisibility limits where a retrieved fact may be used. The existing memory level
+// still determines which records the datastore can return in the first place.
+type MemoryVisibility string
+
+const (
+	MemoryVisibilityPrivate    MemoryVisibility = "private"
+	MemoryVisibilityRestricted MemoryVisibility = "restricted"
+	MemoryVisibilityLocal      MemoryVisibility = "local"
+	MemoryVisibilityPublic     MemoryVisibility = "public"
+)
+
+// MemoryAudience describes one fact's permitted destinations within one account and personality.
+// IDs refer to WhatIff chats. A Discord channel and a thread inside it need distinct chat IDs
+// to be independently selectable. Names and message text never confer access.
+type MemoryAudience struct {
+	Visibility    MemoryVisibility
+	UserID        uuid.UUID
+	PersonalityID uuid.UUID
+	// OwnerDMChatID must come from a verified, exclusive owner DM binding. Zero grants no DM access.
+	OwnerDMChatID  uuid.UUID
+	AllowedChatIDs []uuid.UUID
+}
+
 type MemoryType string
 
 const (
@@ -94,13 +117,16 @@ const (
 )
 
 type Memory struct {
-	ID       uuid.UUID    `json:"id"`
-	ChatID   uuid.UUID    `json:"chat_id,omitempty,omitzero"`
-	ChatName string       `json:"chat_name,omitempty"`
-	Content  string       `json:"content"`
-	Level    MemoryLevel  `json:"level"`
-	Type     MemoryType   `json:"type"`
-	Status   MemoryStatus `json:"status"`
+	ID uuid.UUID `json:"id"`
+	// Audience is internal retrieval metadata. Nil preserves existing scope rules for unlabelled
+	// records. A supplied audience with a missing or unrecognized visibility grants no access.
+	Audience *MemoryAudience `json:"-"`
+	ChatID   uuid.UUID       `json:"chat_id,omitempty,omitzero"`
+	ChatName string          `json:"chat_name,omitempty"`
+	Content  string          `json:"content"`
+	Level    MemoryLevel     `json:"level"`
+	Type     MemoryType      `json:"type"`
+	Status   MemoryStatus    `json:"status"`
 	// Confidence is a stored float in [0,1]. The extraction/merge LLM emits coarse buckets that
 	// map to anchors (see MemoryConfidence.Float); other signals (e.g. the reconfirmation tally)
 	// can refine it to finer values over time.

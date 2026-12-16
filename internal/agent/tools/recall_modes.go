@@ -62,8 +62,9 @@ func (t *RecallTool) gather(ctx context.Context, chat *models.Chat, query, src s
 			t.logger.Error("recall: memory search failed", zap.Error(err))
 			return r, fmt.Errorf("failed to search memories: %w", err)
 		}
+		// Apply each fact's audience before constructing search results or material for investigate.
 		for _, m := range mems {
-			if m == nil {
+			if !memoryReadableBy(chat, m) {
 				continue
 			}
 			if currentConversation && m.ChatID != chat.ID {
@@ -128,8 +129,9 @@ func (t *RecallTool) gather(ctx context.Context, chat *models.Chat, query, src s
 			t.logger.Error("recall: summary search failed", zap.Error(err))
 			return r, fmt.Errorf("failed to search summaries: %w", err)
 		}
+		// A checkpoint can contain private details even when the matching facts are filtered out.
 		for _, m := range sums {
-			if m == nil {
+			if !memoryReadableBy(chat, m) {
 				continue
 			}
 			if !withinWindow(m.CreatedAt, window) {
@@ -595,10 +597,10 @@ func (t *RecallTool) related(ctx context.Context, chat *models.Chat, a recallArg
 		return t.fail(recallModeRelated, fmt.Sprintf("failed to find related memories: %v", err))
 	}
 
-	// Exclude the seed memory itself.
+	// Permission to read the seed says nothing about the audience of a related fact.
 	out := make([]*models.Memory, 0, len(related))
 	for _, m := range related {
-		if m != nil && m.ID != mem.ID {
+		if memoryReadableBy(chat, m) && m.ID != mem.ID {
 			out = append(out, m)
 		}
 	}
@@ -622,6 +624,15 @@ func (t *RecallTool) origin(ctx context.Context, chat *models.Chat, a recallArgs
 	mem, err := t.resolveMemory(ctx, chat, a.Target)
 	if err != nil {
 		return t.fail(recallModeOrigin, err.Error())
+	}
+	// Sharing a fact outside its original chat does not share the messages surrounding it.
+	// Return only the permitted fact, without fetching the source conversation or its summary.
+	if mem.Audience != nil && mem.ChatID != uuid.Nil && mem.ChatID != chat.ID {
+		return t.ok(recallResult{
+			Mode:     recallModeOrigin,
+			Memories: formatMemories([]*models.Memory{mem}),
+			Note:     "Only the shared memory is available here.",
+		}, []*models.Memory{mem}, nil)
 	}
 	if mem.ChatID != uuid.Nil && !conversationReadable(chat, mem.ChatID) {
 		return t.ok(recallResult{

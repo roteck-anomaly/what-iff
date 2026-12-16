@@ -92,6 +92,10 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
 - **Plan tool (ADR 0x026, `update_plan.go`):** `UpdatePlanToolSpec` is deliberately not in the catalog: the agent offers it only on Advanced-loop turns, where the plan's open items are what keep the loop going.
   `ParseUpdatePlanArgs` validates the whole-list replacement (at most `MaxPlanItems`, known statuses, trimmed content).
 - **Find context:** `RecallTool` implements the agent-facing `find_context` surface, consolidating memory and attachment retrieval.
+  `memoryReadableBy` applies an optional `Memory.Audience` to memory and summary lookups, search results, investigation material and related facts.
+  The audience can only narrow access after the existing ownership, retrieval and sandbox checks.
+  The origin lookup for a shared fact outside its source chat returns the fact without the surrounding messages.
+  Unlabelled records retain the existing scope rules.
   `conversation` pages from the start of a thread toward its end with a conversation-scoped `(sent_at, message_id)` keyset cursor; relative time scopes are frozen in that cursor so later pages cannot drift.
 - **`list` conversations:** Empty shells (no messages / nil `last_message_time`) are excluded via `ChatFilters.HasMessages` so they do not crowd out real conversations under Postgres `DESC NULLS FIRST` sort.
   Unlike the HTTP sidebar list, agent discovery includes archived threads so imported history can be read with `find_context` without rehydrating it.
@@ -138,6 +142,7 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
 
 ## Testing
 
+- `sandbox_test.go` covers the four memory audiences, exact destination matches, sandbox precedence and filtering before investigation and source lookups.
 - `catalog_human_description_test.go` — every built-in user-toggleable catalog entry has non-empty human-facing copy distinct from its agent-facing prompt; runtime/external definitions may omit it and rely on the API fallback contract.
 - `list_test.go` — unified list kinds (filters, scopes, empty-conversation / terminal-job omission, origin and tree view).
 - `agent_files_test.go`, `agent_files_patch_test.go`, `entity_test.go` — agent files (ownership, user files read-only, retries, paging, heading search, sandbox refusal), diff application, and the entity tools, against in-memory fakes.

@@ -74,6 +74,10 @@
   `sandbox_tools.go` is the registry of tools a new sandbox starts with switched off (`RegisterSandboxDefaultDisabledTool`, `SandboxDefaultDisabledTools`); the tool catalog and other builds fill it from `init()`, and `datastore.CreateChat` reads it.
   `AdditionalContextTypeUserName` tags the first-message line naming the user, so a sandboxed chat can drop it when it replays persisted context.
   `MemoryMergeEventFilters.OnlyChatID` limits merge history to folds of memories created in one chat.
+- **Memory audience:** `Memory.Audience` holds an optional internal `MemoryAudience` for a single account and personality.
+  `MemoryVisibility` distinguishes private, restricted, local and public recall by WhatIff chat ID.
+  The owner DM ID must come from a verified binding, and a restricted grant names an exact destination.
+  This metadata stays out of API JSON and has no database mapping yet.
 - **Agent memory archive (ADR 0x036):** `MemoryMergeTypeArchive` is the merge-event type for an `archive_memory` archive, and `MemoryArchival` (personality, conversation, reason; `MaxMemoryArchiveReasonRunes`) is carried on the event as `Archival`.
   `Memory.ArchivedAt` / `ArchivedByPersonalityID` / `ArchivedByChatID` are set while an agent's archive stands (the memory is then inactive).
 - **Memory provenance:** `provenance.go` defines `MemoryProvenance` (`user`, the default, or `external`: learned from people outside the account in a Discord relay thread, unverified) and `MemoryOrigin` (provenance plus the Discord speaker).

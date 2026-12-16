@@ -86,6 +86,103 @@ func TestSandbox_Predicates(t *testing.T) {
 	require.Equal(t, uuid.Nil, sandboxChatID(open))
 }
 
+func TestMemoryAudienceDestinations(t *testing.T) {
+	// Use distinct WhatIff chat IDs for the owner's DM, a channel and its child thread.
+	// The fact originated in the thread. Only its parent channel has an explicit grant.
+	ownerDM, channel, thread := ordinaryChat(), uuid.New(), uuid.New()
+	memory := chatMem("ride plans", thread)
+	memory.Audience = &models.MemoryAudience{
+		UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID,
+		OwnerDMChatID: ownerDM.ID, AllowedChatIDs: []uuid.UUID{channel},
+	}
+
+	// Keep the same grant while changing the rule. Only Restricted may use it.
+	for _, example := range []struct {
+		visibility models.MemoryVisibility
+		ownerDM    bool
+		channel    bool
+		thread     bool
+	}{
+		{models.MemoryVisibilityPrivate, true, false, false},
+		{models.MemoryVisibilityRestricted, true, true, false},
+		{models.MemoryVisibilityLocal, false, false, true},
+		{models.MemoryVisibilityPublic, true, true, true},
+		{"", false, false, false},
+		{"unknown", false, false, false},
+	} {
+		memory.Audience.Visibility = example.visibility
+		destination := *ownerDM
+		require.Equal(t, example.ownerDM, memoryReadableBy(&destination, memory), "owner DM, visibility %q", example.visibility)
+		destination.ID = channel
+		require.Equal(t, example.channel, memoryReadableBy(&destination, memory), "channel, visibility %q", example.visibility)
+		destination.ID = thread
+		require.Equal(t, example.thread, memoryReadableBy(&destination, memory), "child thread, visibility %q", example.visibility)
+	}
+
+	// A matching label or empty ID cannot establish that a conversation is the owner's DM.
+	memory.Audience.Visibility = models.MemoryVisibilityPrivate
+	memory.Audience.OwnerDMChatID = uuid.Nil
+	ownerDM.Name = "Your DMs"
+	require.False(t, memoryReadableBy(ownerDM, memory))
+	require.False(t, memoryReadableBy(&models.Chat{UserID: ownerDM.UserID, PersonalityID: ownerDM.PersonalityID}, memory))
+
+	// Public must respect the account, personality and sandbox boundaries independently.
+	memory.Audience.Visibility = models.MemoryVisibilityPublic
+	other := *ownerDM
+	other.UserID = uuid.New()
+	require.False(t, memoryReadableBy(&other, memory))
+	other = *ownerDM
+	other.PersonalityID = uuid.New()
+	require.False(t, memoryReadableBy(&other, memory))
+	ownerDM.ContextScope = models.ContextScopeSandbox
+	require.False(t, memoryReadableBy(ownerDM, memory))
+	ownerDM.ID = thread
+	require.True(t, memoryReadableBy(ownerDM, memory))
+	memory.Audience.Visibility = models.MemoryVisibilityPrivate
+	require.False(t, memoryReadableBy(ownerDM, memory))
+}
+
+func TestRecallMemoryAudience(t *testing.T) {
+	// The store returns a permitted fact beside a private fact and summary from the same DM.
+	// Check both the material passed to a model and the separate slice saved for later context.
+	channel, source := ordinaryChat(), uuid.New()
+	shared, private := chatMem("Sunday ride", source), chatMem("private bike plans", source)
+	shared.Audience = &models.MemoryAudience{UserID: channel.UserID, PersonalityID: channel.PersonalityID, Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{channel.ID}}
+	private.Audience = &models.MemoryAudience{UserID: channel.UserID, PersonalityID: channel.PersonalityID, Visibility: models.MemoryVisibilityPrivate, OwnerDMChatID: source}
+	summary := &models.Memory{ID: uuid.New(), ChatID: source, Level: models.MemoryLevelSummary, Content: "private summary", Audience: private.Audience}
+	store := &fakeRecallStore{
+		relatedMemories:  []*models.Memory{private, shared},
+		relatedSummaries: []*models.Memory{summary},
+		memoryByID:       map[uuid.UUID]*models.Memory{shared.ID: shared, private.ID: private},
+		summaryByChatID:  map[uuid.UUID]*models.Memory{source: summary},
+	}
+	tool := newTestRecallTool(store)
+	distiller := &fakeDistiller{answer: "Sunday ride"}
+	tool.distiller = distiller
+	for _, request := range []string{
+		`{"mode":"search","query":"ride"}`,
+		`{"mode":"investigate","query":"ride"}`,
+		`{"mode":"origin","target":"` + shared.ID.String() + `"}`,
+	} {
+		output, memories, _, err := tool.Recall(context.Background(), channel, []byte(request))
+		require.NoError(t, err)
+		require.Equal(t, []*models.Memory{shared}, memories)
+		require.NotContains(t, output, "private")
+	}
+	require.Contains(t, distiller.gotMaterial, shared.Content)
+	require.NotContains(t, distiller.gotMaterial, "private")
+	require.Equal(t, uuid.Nil, store.lastMsgChatID, "sharing one fact must not load the original DM")
+
+	// A direct lookup, an ID prefix and a related search must not bypass the same decision.
+	for _, target := range []string{private.ID.String(), "memory:" + private.ID.String()[:8], "summary:" + source.String()} {
+		result := recallJSON(t, tool, channel, `{"mode":"fetch","target":"`+target+`"}`)
+		require.Empty(t, result.Memories)
+		require.Empty(t, result.Chunks)
+	}
+	result := recallJSON(t, tool, channel, `{"mode":"related","target":"`+shared.ID.String()+`"}`)
+	require.Empty(t, result.Memories)
+}
+
 func TestRecall_Sandboxed_SearchIsScopedToTheChat(t *testing.T) {
 	chat := sandboxedChat()
 	inside, outsideUser, outsideChat := chatMem("a fact from this thread", chat.ID), userMem("a fact about the owner"), chatMem("a fact from another thread", uuid.New())
