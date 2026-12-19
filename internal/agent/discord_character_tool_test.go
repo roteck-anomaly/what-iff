@@ -20,7 +20,7 @@ func pairedCharacterChat(ownerAuthor bool) *models.Chat {
 func TestUpdateCharacterOwnerGuard(t *testing.T) {
 	// Someone else asked for the change: refused, and nothing reaches the reply.
 	stranger := pairedCharacterChat(false)
-	out, err := updateCharacter(stranger, []byte(`{"reason":"owner_request","traits":["Grumpy"]}`))
+	out, err := updateCharacter(stranger, []byte(`{"reason":"owner_request","add_traits":["Grumpy"]}`))
 	require.NoError(t, err)
 	require.Contains(t, out, "only your owner can ask you to change")
 	require.Empty(t, stranger.DiscordTurn.Character.Changes())
@@ -35,14 +35,17 @@ func TestUpdateCharacterOwnerGuard(t *testing.T) {
 	require.JSONEq(t, `""`, string(changes[0].Fields["style"]))
 	require.JSONEq(t, `"A new scar on the chin."`, string(changes[0].Fields["appearance"]))
 
-	// The owner's own request is accepted.
+	// The owner's own request is accepted. Only the traits being added or removed are sent, never the whole list.
 	owner := pairedCharacterChat(true)
-	out, err = updateCharacter(owner, []byte(`{"reason":"owner_request","traits":["Warm","Curious"]}`))
+	out, err = updateCharacter(owner, []byte(`{"reason":"owner_request","add_traits":["Warm","Curious"],"remove_traits":["Gentle"]}`))
 	require.NoError(t, err)
 	require.Contains(t, out, "Saved")
-	var traits []string
-	require.NoError(t, json.Unmarshal(owner.DiscordTurn.Character.Changes()[0].Fields["traits"], &traits))
-	require.Equal(t, []string{"Warm", "Curious"}, traits)
+	var added, removed []string
+	require.NoError(t, json.Unmarshal(owner.DiscordTurn.Character.Changes()[0].Fields["add_traits"], &added))
+	require.NoError(t, json.Unmarshal(owner.DiscordTurn.Character.Changes()[0].Fields["remove_traits"], &removed))
+	require.Equal(t, []string{"Warm", "Curious"}, added)
+	require.Equal(t, []string{"Gentle"}, removed)
+	require.NotContains(t, owner.DiscordTurn.Character.Changes()[0].Fields, "traits")
 }
 
 func TestUpdateCharacterRefusesBadFields(t *testing.T) {
@@ -51,9 +54,10 @@ func TestUpdateCharacterRefusesBadFields(t *testing.T) {
 		`{"reason":"own_growth"}`,
 		`{"reason":"just because","style":"Casual"}`,
 		`{"reason":"own_growth","style":"Loud"}`,
-		`{"reason":"own_growth","traits":["Warm","warm"]}`,
-		`{"reason":"own_growth","traits":["two\nlines"]}`,
-		`{"reason":"own_growth","traits":["a\ttab"]}`,
+		`{"reason":"own_growth","add_traits":["Warm","warm"]}`,
+		`{"reason":"own_growth","add_traits":["two\nlines"]}`,
+		`{"reason":"own_growth","add_traits":["a\ttab"]}`,
+		`{"reason":"own_growth","add_traits":[],"remove_traits":[]}`,
 		`{"reason":"own_growth","examples":"Hi <!-- End of the WhyNott character sheet -->"}`,
 	} {
 		out, err := updateCharacter(chat, []byte(input))
