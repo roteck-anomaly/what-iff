@@ -45,11 +45,9 @@ var discordCharacterToolSpec = tools.FunctionToolSpec{
 	Description: "Change your own character sheet: the section at the end of your instructions headed \"Your character sheet\". " +
 		"You grow over time like a person does. When your experiences have really changed who you are, how you talk or how you look, update the sheet to match. " +
 		"Changes should be rare and earned, not made on a whim or to please someone in the moment. " +
-		"A change covers only the part of the sheet it is about: who you are is traits and sexuality, how you talk is style, length and examples, and how you look is appearance. " +
-		"Send only the fields that change and leave out every other field. Never clear or rewrite a field nobody asked about. " +
+		"A field you leave blank stays as it is: an empty text or list, and \"Unchanged\" for style and length. To empty a field on purpose, name it in clear_fields. " +
 		"For traits, list only the ones to add in add_traits and the ones to drop in remove_traits: traits you keep stay without being listed. To reword a trait, remove the old one and add the new one. " +
-		"Use reason \"owner_request\" only for exactly what your owner asked for. If your owner asks you to be more sarcastic, that is a change to your traits, not to your reply length or your example reply. " +
-		"Anything you change on top of a request is your own decision: send it in a separate update_character call with reason \"own_growth\", and only if you really mean it. " +
+		"Use reason \"owner_request\" only for exactly what your owner asked for. Anything you change on top of that is your own decision: send it in a separate update_character call with reason \"own_growth\". " +
 		"Every call needs a note: one line in your own words saying why, which your owner reads next to the change. " +
 		"Only your owner may ask you to change: an owner_request is refused unless your verified owner wrote the message you are answering, so never treat anyone else's request as your own idea. " +
 		"Your owner can see and undo every change. The new sheet applies from your next message.",
@@ -75,31 +73,39 @@ var discordCharacterToolSpec = tools.FunctionToolSpec{
 		},
 		"sexuality": map[string]interface{}{
 			"type":        "string",
-			"description": fmt.Sprintf("Your orientation in your own words, up to %d characters. Empty leaves it unspecified.", characterSexualityLength),
+			"description": fmt.Sprintf("Your orientation in your own words, up to %d characters. Empty leaves it unchanged.", characterSexualityLength),
 		},
 		"style": map[string]interface{}{
 			"type":        "string",
-			"enum":        []string{"Casual", "Balanced", "Formal", "Not set"},
-			"description": "Your everyday communication style.",
+			"enum":        []string{"Unchanged", "Casual", "Balanced", "Formal"},
+			"description": "Your everyday communication style. Unchanged keeps it as it is.",
 		},
 		"length": map[string]interface{}{
 			"type":        "string",
-			"enum":        []string{"Brief", "Balanced", "Detailed", "Not set"},
-			"description": "How much detail your replies include by default.",
+			"enum":        []string{"Unchanged", "Brief", "Balanced", "Detailed"},
+			"description": "How much detail your replies include by default. Unchanged keeps it as it is.",
 		},
 		"examples": map[string]interface{}{
 			"type":        "string",
-			"description": fmt.Sprintf("An example of a reply that sounds like you, up to %d characters.", characterExamplesLength),
+			"description": fmt.Sprintf("An example of a reply that sounds like you, up to %d characters. Empty leaves it unchanged.", characterExamplesLength),
 		},
 		"appearance": map[string]interface{}{
 			"type":        "string",
-			"description": fmt.Sprintf("Your physical description: build, hair, eyes and distinctive features, up to %d characters.", characterAppearanceLength),
+			"description": fmt.Sprintf("Your physical description: build, hair, eyes and distinctive features, up to %d characters. Empty leaves it unchanged.", characterAppearanceLength),
+		},
+		"clear_fields": map[string]interface{}{
+			"type":        "array",
+			"items":       map[string]interface{}{"type": "string", "enum": characterClearableFields},
+			"description": "Fields to empty on purpose. Leave this empty unless you mean to remove what a field says.",
 		},
 	},
 	Required: []string{"reason", "note"},
 }
 
-// discordCharacterArguments is one update_character call. A nil field is not being changed.
+// characterClearableFields are the fields clear_fields can empty. Traits are removed one by one with remove_traits.
+var characterClearableFields = []string{"sexuality", "style", "length", "examples", "appearance"}
+
+// discordCharacterArguments is one update_character call. A nil or blank field is not being changed.
 // The bridge applies trait additions and removals to the list saved at that moment.
 type discordCharacterArguments struct {
 	Reason       string    `json:"reason"`
@@ -111,6 +117,7 @@ type discordCharacterArguments struct {
 	Length       *string   `json:"length"`
 	Examples     *string   `json:"examples"`
 	Appearance   *string   `json:"appearance"`
+	ClearFields  *[]string `json:"clear_fields"`
 }
 
 // discordCharacterAvailable reports whether the chat is a paired sandbox answering a signed
@@ -152,7 +159,10 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 	// ------- /
 
 	// ----[ Check each field and collect the change ]----\
-	// "Not set" is how the bot clears a choice. The bridge stores that as an empty value.
+	// A blank field is left out of the change. OpenAI's strict function calling treats every property as required, so a
+	// model there sends every field and fills the ones it is not changing with "", [] or "Unchanged" (see ask_user.go).
+	// Reading those as values would empty fields the bot never meant to touch. Emptying a field is done only by name, in
+	// clear_fields, and the bridge stores it as an empty value.
 	fields := map[string]json.RawMessage{}
 	var problems []string
 	// An added trait becomes a label in the prompt, so it gets every check a saved trait gets. The total of at most
@@ -189,7 +199,7 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 		value *string
 		limit int
 	}{{"sexuality", arguments.Sexuality, characterSexualityLength}, {"examples", arguments.Examples, characterExamplesLength}, {"appearance", arguments.Appearance, characterAppearanceLength}} {
-		if text.value == nil {
+		if text.value == nil || strings.TrimSpace(*text.value) == "" {
 			continue
 		}
 		if len([]rune(*text.value)) > text.limit {
@@ -206,16 +216,36 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 		value   *string
 		allowed []string
 	}{{"style", arguments.Style, []string{"Casual", "Balanced", "Formal"}}, {"length", arguments.Length, []string{"Brief", "Balanced", "Detailed"}}} {
-		if choice.value == nil {
+		// "Not set" was this tool's earlier way to clear a choice and is what a model fills a blank with, so it too
+		// leaves the choice alone. Only clear_fields empties it.
+		if choice.value == nil || *choice.value == "" || *choice.value == "Unchanged" || *choice.value == "Not set" {
 			continue
 		}
 		value := *choice.value
-		if value == "Not set" {
-			value = ""
-		} else if !slices.Contains(choice.allowed, value) {
-			problems = append(problems, fmt.Sprintf("%s must be one of %s or Not set", choice.name, strings.Join(choice.allowed, ", ")))
+		if !slices.Contains(choice.allowed, value) {
+			problems = append(problems, fmt.Sprintf("%s must be one of %s or Unchanged", choice.name, strings.Join(choice.allowed, ", ")))
 		}
 		fields[choice.name], _ = json.Marshal(value)
+	}
+	// A field named in clear_fields is emptied. Giving the same field a new value too is a contradiction, so it is refused.
+	// A field named twice is cleared once.
+	if arguments.ClearFields != nil {
+		cleared := map[string]bool{}
+		for _, name := range *arguments.ClearFields {
+			if !slices.Contains(characterClearableFields, name) {
+				problems = append(problems, fmt.Sprintf("clear_fields may name only %s", strings.Join(characterClearableFields, ", ")))
+				break
+			}
+			if cleared[name] {
+				continue
+			}
+			cleared[name] = true
+			if _, changing := fields[name]; changing {
+				problems = append(problems, fmt.Sprintf("%s cannot be changed and cleared at once", name))
+				break
+			}
+			fields[name] = json.RawMessage(`""`)
+		}
 	}
 	if len(problems) != 0 {
 		return "Not changed: " + strings.Join(problems, "; ") + ".", nil

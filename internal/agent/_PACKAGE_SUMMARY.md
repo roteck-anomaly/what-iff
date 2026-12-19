@@ -558,6 +558,8 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   It is offered only in a paired sandbox answering a signed bridge message (`discordCharacterAvailable`) and saves nothing itself.
   It records the changed fields, the declared reason and the bot's required one-line note on the turn's shared `DiscordCharacterRecorder`, and the reply carries them back as `discord_character`.
   Traits change by `add_traits` and `remove_traits`, never as a whole list, so the bot names only what changes and the bridge applies it to the list saved at that moment.
+  A blank field (empty text or list, or an `Unchanged` or `Not set` choice) is left out of the change, because OpenAI's strict function calling makes a model send every field.
+  A field is emptied only when the bot names it in `clear_fields`.
   A reason of `owner_request` is refused unless the bridge signed the owner as the author of the message being answered (`VerifiedDiscordTurn.OwnerAuthor`).
   The bridge owns the sheet, checks every field again, keeps an undoable history and rewrites the end of the personality prompt.
 - **Buzz relay tool (`buzz_post_tool.go`, ADR 0x028):** `post_to_buzz` is the twin of `post_to_discord` through the same seams: listed in the tool catalog only when the relay is switched on (`buzzrelay.Enabled`), offered only where the persona has an active Buzz binding, channels labelled `Community/#channel` when ambiguous, and a sandboxed chat or a relay thread of any relay reaches only its own channel (a Discord relay thread reaches none of the persona's Buzz channels).

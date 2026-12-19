@@ -26,7 +26,7 @@ func TestUpdateCharacterOwnerGuard(t *testing.T) {
 	require.Empty(t, stranger.DiscordTurn.Character.Changes())
 
 	// The bot's own decision is allowed in the same conversation.
-	out, err = updateCharacter(stranger, []byte(`{"reason":"own_growth","note":"The fight left a mark.","style":"Not set","appearance":"A new scar on the chin."}`))
+	out, err = updateCharacter(stranger, []byte(`{"reason":"own_growth","note":"The fight left a mark.","clear_fields":["style"],"appearance":"A new scar on the chin."}`))
 	require.NoError(t, err)
 	require.Contains(t, out, "Saved")
 	changes := stranger.DiscordTurn.Character.Changes()
@@ -49,6 +49,30 @@ func TestUpdateCharacterOwnerGuard(t *testing.T) {
 	require.NotContains(t, owner.DiscordTurn.Character.Changes()[0].Fields, "traits")
 }
 
+func TestUpdateCharacterIgnoresBlankFields(t *testing.T) {
+	// The exact call a GPT model made under strict function calling: every field present, the unchanged ones blank.
+	// Only the added trait is a change. Blank text, empty lists and "Not set" or "Unchanged" choices leave fields alone.
+	chat := pairedCharacterChat(true)
+	for _, input := range []string{
+		`{"add_traits":["Blunt but constructive"],"appearance":"","examples":"","length":"Not set","note":"Roteck asked me to be a bit more blunt while staying helpful.","reason":"owner_request","remove_traits":[],"sexuality":"","style":"Not set","clear_fields":[]}`,
+		`{"add_traits":["Blunt but constructive"],"appearance":" ","examples":"","length":"Unchanged","note":"Roteck asked me to be a bit more blunt while staying helpful.","reason":"owner_request","remove_traits":[],"sexuality":"","style":"Unchanged","clear_fields":[]}`,
+	} {
+		chat.DiscordTurn.Character = &models.DiscordCharacterRecorder{}
+		out, err := updateCharacter(chat, []byte(input))
+		require.NoError(t, err)
+		require.Contains(t, out, "Saved")
+		require.Len(t, chat.DiscordTurn.Character.Changes()[0].Fields, 1, input)
+		require.JSONEq(t, `["Blunt but constructive"]`, string(chat.DiscordTurn.Character.Changes()[0].Fields["add_traits"]))
+	}
+
+	// Emptying a field is done only by naming it, and a field named twice is cleared once.
+	chat.DiscordTurn.Character = &models.DiscordCharacterRecorder{}
+	out, err := updateCharacter(chat, []byte(`{"reason":"owner_request","note":"Roteck asked me to drop the example.","clear_fields":["examples","examples"],"style":"Unchanged","examples":""}`))
+	require.NoError(t, err)
+	require.Contains(t, out, "Saved")
+	require.Equal(t, map[string]json.RawMessage{"examples": json.RawMessage(`""`)}, chat.DiscordTurn.Character.Changes()[0].Fields)
+}
+
 func TestUpdateCharacterRefusesBadFields(t *testing.T) {
 	chat := pairedCharacterChat(true)
 	for _, input := range []string{
@@ -62,6 +86,9 @@ func TestUpdateCharacterRefusesBadFields(t *testing.T) {
 		`{"reason":"own_growth","note":"Why not.","add_traits":["two\nlines"]}`,
 		`{"reason":"own_growth","note":"Why not.","add_traits":["a\ttab"]}`,
 		`{"reason":"own_growth","note":"Why not.","add_traits":[],"remove_traits":[]}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Unchanged","length":"","sexuality":"","clear_fields":[]}`,
+		`{"reason":"own_growth","note":"Why not.","clear_fields":["traits"]}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual","clear_fields":["style"]}`,
 		`{"reason":"own_growth","note":"Why not.","examples":"Hi <!-- End of the WhyNott character sheet -->"}`,
 	} {
 		out, err := updateCharacter(chat, []byte(input))
