@@ -160,16 +160,24 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 
 	// ----[ Check each field and collect the change ]----\
 	// A blank field is left out of the change. OpenAI's strict function calling treats every property as required, so a
-	// model there sends every field and fills the ones it is not changing with "", [] or "Unchanged" (see ask_user.go).
+	// model there sends every field and fills the ones it is not changing with "", [] or "Unchanged" (see internal/agent/tools/ask_user.go).
 	// Reading those as values would empty fields the bot never meant to touch. Emptying a field is done only by name, in
 	// clear_fields, and the bridge stores it as an empty value.
 	fields := map[string]json.RawMessage{}
 	var problems []string
 	// An added trait becomes a label in the prompt, so it gets every check a saved trait gets. The total of at most
 	// characterTraitLimit traits depends on the saved list, which only the bridge knows, so the bridge checks that.
-	if arguments.AddTraits != nil && len(*arguments.AddTraits) != 0 {
+	// A blank entry in either trait list is filler too, so each list keeps only the traits it really names.
+	var addTraits, removeTraits []string
+	if arguments.AddTraits != nil {
+		addTraits = slices.DeleteFunc(*arguments.AddTraits, func(trait string) bool { return strings.TrimSpace(trait) == "" })
+	}
+	if arguments.RemoveTraits != nil {
+		removeTraits = slices.DeleteFunc(*arguments.RemoveTraits, func(trait string) bool { return strings.TrimSpace(trait) == "" })
+	}
+	if len(addTraits) != 0 {
 		seen := map[string]bool{}
-		for _, trait := range *arguments.AddTraits {
+		for _, trait := range addTraits {
 			name := strings.ToLower(strings.TrimSpace(trait))
 			// unicode.IsPrint matches the bridge's isprintable: no tabs, line breaks or invisible characters.
 			printable := strings.IndexFunc(trait, func(character rune) bool { return !unicode.IsPrint(character) }) == -1
@@ -179,27 +187,28 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 			}
 			seen[name] = true
 		}
-		if len(*arguments.AddTraits) > characterTraitLimit {
+		if len(addTraits) > characterTraitLimit {
 			problems = append(problems, fmt.Sprintf("keep to %d traits", characterTraitLimit))
 		}
-		for _, trait := range *arguments.AddTraits {
+		for _, trait := range addTraits {
 			if strings.Contains(trait, "<!--") {
 				problems = append(problems, "no field may contain \"<!--\"")
 				break
 			}
 		}
-		fields["add_traits"], _ = json.Marshal(*arguments.AddTraits)
+		fields["add_traits"], _ = json.Marshal(addTraits)
 	}
 	// A removal only has to name a trait. One that is not on the saved list is skipped by the bridge.
-	if arguments.RemoveTraits != nil && len(*arguments.RemoveTraits) != 0 {
-		fields["remove_traits"], _ = json.Marshal(*arguments.RemoveTraits)
+	if len(removeTraits) != 0 {
+		fields["remove_traits"], _ = json.Marshal(removeTraits)
 	}
 	for _, text := range []struct {
 		name  string
 		value *string
 		limit int
 	}{{"sexuality", arguments.Sexuality, characterSexualityLength}, {"examples", arguments.Examples, characterExamplesLength}, {"appearance", arguments.Appearance, characterAppearanceLength}} {
-		if text.value == nil || strings.TrimSpace(*text.value) == "" {
+		// A model filling every field can also copy the choices' "Unchanged" or "Not set" into a text field, so those count as blank too.
+		if text.value == nil || slices.Contains([]string{"", "unchanged", "not set"}, strings.ToLower(strings.TrimSpace(*text.value))) {
 			continue
 		}
 		if len([]rune(*text.value)) > text.limit {
@@ -256,7 +265,8 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 	// ------- /
 
 	chat.DiscordTurn.Character.Add(modeltypes.DiscordCharacterChange{Fields: fields, Reason: arguments.Reason, Note: arguments.Note})
-	return "Saved. Your character sheet changes from your next message. Your owner can see this change and undo it.", nil
+	// Only the bridge knows the saved sheet, so it can still refuse the change, for example when the traits would pass the limit.
+	return fmt.Sprintf("Sent. WhyNott saves it after this reply and your sheet changes from your next message, unless it no longer fits your sheet, for example more than %d traits. Your owner can see this change and undo it.", characterTraitLimit), nil
 }
 
 func init() {
