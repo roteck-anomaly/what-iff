@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/theimaginaryfoundation/what-iff/internal/agent/tools"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
@@ -133,7 +134,9 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 		seen := map[string]bool{}
 		for _, trait := range *arguments.Traits {
 			name := strings.ToLower(strings.TrimSpace(trait))
-			if name == "" || trait != strings.TrimSpace(trait) || len([]rune(trait)) > characterTraitLength || strings.ContainsAny(trait, "\r\n") || seen[name] {
+			// unicode.IsPrint matches the bridge's isprintable: no tabs, line breaks or invisible characters.
+			printable := strings.IndexFunc(trait, func(character rune) bool { return !unicode.IsPrint(character) }) == -1
+			if name == "" || trait != strings.TrimSpace(trait) || len([]rune(trait)) > characterTraitLength || !printable || seen[name] {
 				problems = append(problems, fmt.Sprintf("each trait must be a different single line of 1 to %d characters", characterTraitLength))
 				break
 			}
@@ -141,6 +144,12 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 		}
 		if len(*arguments.Traits) > characterTraitLimit {
 			problems = append(problems, fmt.Sprintf("keep to %d traits", characterTraitLimit))
+		}
+		for _, trait := range *arguments.Traits {
+			if strings.Contains(trait, "<!--") {
+				problems = append(problems, "no field may contain \"<!--\"")
+				break
+			}
 		}
 		fields["traits"], _ = json.Marshal(*arguments.Traits)
 	}
@@ -154,6 +163,10 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 		}
 		if len([]rune(*text.value)) > text.limit {
 			problems = append(problems, fmt.Sprintf("keep %s within %d characters", text.name, text.limit))
+		}
+		// The bridge marks where the sheet ends in the prompt with an HTML comment, so no field may start one.
+		if strings.Contains(*text.value, "<!--") {
+			problems = append(problems, "no field may contain \"<!--\"")
 		}
 		fields[text.name], _ = json.Marshal(*text.value)
 	}

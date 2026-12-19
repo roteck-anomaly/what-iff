@@ -445,7 +445,7 @@ func TestSignedDiscordDispatch(t *testing.T) {
 		return response.Code
 	}
 	event := discordRequest{Action: "message", Timestamp: time.Now().Unix(), UserID: testOwner, PersonalityID: binding.PersonalityID,
-		OwnerID: 11, BotID: 22, ChannelID: 55, GuildID: 44, AuthorID: 11, MessageID: 66, Message: "hello"}
+		OwnerID: 11, BotID: 22, ChannelID: 55, GuildID: 44, AuthorID: 11, OwnerAuthored: true, MessageID: 66, Message: "hello"}
 	channel := binding.Channels[0].ThreadID
 	// A valid signature on a guild message cannot authorize a tool change.
 	// Only an explicit boolean on the owner route may target a paired sandbox.
@@ -488,7 +488,11 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	event.AuthorID, event.MessageID = 77, 67
 	require.Equal(t, 202, post(models.AllWebhookScopes, channel, channel, event, false))
 	require.False(t, agent.lastUserMessageInput.DiscordTurn.OwnerAuthor)
-	event.AuthorID, event.MessageID = 11, 66
+	// The owner's message is the trigger, but someone else's message is bundled into the same turn.
+	event.AuthorID, event.OwnerAuthored, event.MessageID = 11, false, 68
+	require.Equal(t, 202, post(models.AllWebhookScopes, channel, channel, event, false))
+	require.False(t, agent.lastUserMessageInput.DiscordTurn.OwnerAuthor)
+	event.OwnerAuthored, event.MessageID = true, 66
 	event.Action, event.JobID, event.ResultID = "media", uuid.New(), uuid.New()
 	job := &models.Job{JobType: "chat_message", Reference: source.String(), ResultID: &event.ResultID}
 	fixture.getJobFn = func(_ context.Context, userID, id uuid.UUID) (*models.Job, error) {

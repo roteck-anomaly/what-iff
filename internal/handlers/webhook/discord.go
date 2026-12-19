@@ -58,13 +58,15 @@ type discordRequest struct {
 	GuildID             uint64                       `json:"guild_id"`
 	ChannelID           uint64                       `json:"discord_channel_id"`
 	AuthorID            uint64                       `json:"author_id"`
-	MessageID           uint64                       `json:"message_id"`
-	Message             string                       `json:"message"`
-	Context             string                       `json:"context"`
-	Images              [][]byte                     `json:"images"`
-	Timezone            string                       `json:"client_timezone"`
-	Edit                *models.DiscordMemoryEdit    `json:"edit"`
-	Offset              int                          `json:"offset"`
+	// OwnerAuthored is the bridge's statement that the owner wrote every message bundled into this turn.
+	OwnerAuthored bool                      `json:"owner_authored"`
+	MessageID     uint64                    `json:"message_id"`
+	Message       string                    `json:"message"`
+	Context       string                    `json:"context"`
+	Images        [][]byte                  `json:"images"`
+	Timezone      string                    `json:"client_timezone"`
+	Edit          *models.DiscordMemoryEdit `json:"edit"`
+	Offset        int                       `json:"offset"`
 }
 
 // Discord checks both scoped webhook authentication and the operator's independent
@@ -168,9 +170,10 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		turn.OwnerDM, turn.Context, turn.Images = ownerDM, request.Context, request.Images
-		// The signed author decides whether update_character accepts a requested change.
+		// A channel turn can bundle several people's messages, so update_character accepts a requested
+		// change only when the signed author is the owner and the bridge signed that the owner wrote all of them.
 		// Only this message turn can record character changes for its reply.
-		turn.OwnerAuthor = request.AuthorID == binding.DiscordUserID
+		turn.OwnerAuthor = request.AuthorID == binding.DiscordUserID && request.OwnerAuthored
 		turn.Character = &models.DiscordCharacterRecorder{}
 		// ----[ Sharing requested in this one owner DM ]----\
 		// Only the bridge can name destinations. Resolve every Discord ID against the
