@@ -41,12 +41,14 @@ type DiscordCall struct {
 }
 
 // DiscordCharacterChange is one update_character call a paired bot made during a signed
-// turn: the character sheet fields it set, by name, and why ("own_growth" or
-// "owner_request"). WhatIff only carries it back on the reply. The bridge owns the
-// sheet, validates every field again and rewrites the prompt.
+// turn: the character sheet fields it set, by name, why ("own_growth" or
+// "owner_request"), and the bot's one-line note explaining it, which the owner reads in
+// the history. WhatIff only carries it back on the reply. The bridge owns the sheet,
+// validates every field again and rewrites the prompt.
 type DiscordCharacterChange struct {
 	Fields map[string]json.RawMessage `json:"fields"`
 	Reason string                     `json:"reason"`
+	Note   string                     `json:"note"`
 }
 
 // ContextBreakdown is a snapshot of the model context assembled for one assistant turn:

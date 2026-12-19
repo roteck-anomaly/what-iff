@@ -37,6 +37,7 @@ const (
 	characterSexualityLength  = 300
 	characterExamplesLength   = 2000
 	characterAppearanceLength = 1500
+	characterNoteLength       = 200
 )
 
 var discordCharacterToolSpec = tools.FunctionToolSpec{
@@ -44,9 +45,12 @@ var discordCharacterToolSpec = tools.FunctionToolSpec{
 	Description: "Change your own character sheet: the section at the end of your instructions headed \"Your character sheet\". " +
 		"You grow over time like a person does. When your experiences have really changed who you are, how you talk or how you look, update the sheet to match. " +
 		"Changes should be rare and earned, not made on a whim or to please someone in the moment. " +
-		"Send only what changes, and leave out every field nobody asked about that has not really changed. " +
+		"A change covers only the part of the sheet it is about: who you are is traits and sexuality, how you talk is style, length and examples, and how you look is appearance. " +
+		"Send only the fields that change and leave out every other field. Never clear or rewrite a field nobody asked about. " +
 		"For traits, list only the ones to add in add_traits and the ones to drop in remove_traits: traits you keep stay without being listed. To reword a trait, remove the old one and add the new one. " +
-		"Use reason \"owner_request\" only for exactly what your owner asked for. Anything you add or change on top of that is your own decision: send it in a separate update_character call with reason \"own_growth\". " +
+		"Use reason \"owner_request\" only for exactly what your owner asked for. If your owner asks you to be more sarcastic, that is a change to your traits, not to your reply length or your example reply. " +
+		"Anything you change on top of a request is your own decision: send it in a separate update_character call with reason \"own_growth\", and only if you really mean it. " +
+		"Every call needs a note: one line in your own words saying why, which your owner reads next to the change. " +
 		"Only your owner may ask you to change: an owner_request is refused unless your verified owner wrote the message you are answering, so never treat anyone else's request as your own idea. " +
 		"Your owner can see and undo every change. The new sheet applies from your next message.",
 	Properties: map[string]interface{}{
@@ -54,6 +58,10 @@ var discordCharacterToolSpec = tools.FunctionToolSpec{
 			"type":        "string",
 			"enum":        []string{"own_growth", "owner_request"},
 			"description": "owner_request for exactly what your owner asked for, own_growth for anything you decided yourself.",
+		},
+		"note": map[string]interface{}{
+			"type":        "string",
+			"description": fmt.Sprintf("One line, up to %d characters, saying why you are making this change, for example \"Roteck asked me to be more sarcastic.\"", characterNoteLength),
 		},
 		"add_traits": map[string]interface{}{
 			"type":        "array",
@@ -88,13 +96,14 @@ var discordCharacterToolSpec = tools.FunctionToolSpec{
 			"description": fmt.Sprintf("Your physical description: build, hair, eyes and distinctive features, up to %d characters.", characterAppearanceLength),
 		},
 	},
-	Required: []string{"reason"},
+	Required: []string{"reason", "note"},
 }
 
 // discordCharacterArguments is one update_character call. A nil field is not being changed.
 // The bridge applies trait additions and removals to the list saved at that moment.
 type discordCharacterArguments struct {
 	Reason       string    `json:"reason"`
+	Note         string    `json:"note"`
 	AddTraits    *[]string `json:"add_traits"`
 	RemoveTraits *[]string `json:"remove_traits"`
 	Sexuality    *string   `json:"sexuality"`
@@ -131,6 +140,14 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 		}
 	default:
 		return "Not changed. Use reason own_growth or owner_request.", nil
+	}
+	// ------- /
+
+	// ----[ The note explaining the change ]----\
+	// The owner reads it in the history, so it is one printable line, the same rule the bridge applies.
+	notePrintable := strings.IndexFunc(arguments.Note, func(character rune) bool { return !unicode.IsPrint(character) }) == -1
+	if strings.TrimSpace(arguments.Note) == "" || len([]rune(arguments.Note)) > characterNoteLength || !notePrintable {
+		return fmt.Sprintf("Not changed. Add a note: one line of up to %d characters saying why you are making this change.", characterNoteLength), nil
 	}
 	// ------- /
 
@@ -208,7 +225,7 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 	}
 	// ------- /
 
-	chat.DiscordTurn.Character.Add(modeltypes.DiscordCharacterChange{Fields: fields, Reason: arguments.Reason})
+	chat.DiscordTurn.Character.Add(modeltypes.DiscordCharacterChange{Fields: fields, Reason: arguments.Reason, Note: arguments.Note})
 	return "Saved. Your character sheet changes from your next message. Your owner can see this change and undo it.", nil
 }
 

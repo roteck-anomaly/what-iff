@@ -556,7 +556,7 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   Replaying the call-turn text as it was made a later turn read "the reply you are writing now will be posted" as applying to its own reply (#389); building the note from the input also fixes results stored before the rewording.
 - **WhyNott character tool (`discord_character_tool.go`):** `update_character` lets a paired bot change its own character sheet through the same seams.
   It is offered only in a paired sandbox answering a signed bridge message (`discordCharacterAvailable`) and saves nothing itself.
-  It records the changed fields and the declared reason on the turn's shared `DiscordCharacterRecorder`, and the reply carries them back as `discord_character`.
+  It records the changed fields, the declared reason and the bot's required one-line note on the turn's shared `DiscordCharacterRecorder`, and the reply carries them back as `discord_character`.
   Traits change by `add_traits` and `remove_traits`, never as a whole list, so the bot names only what changes and the bridge applies it to the list saved at that moment.
   A reason of `owner_request` is refused unless the bridge signed the owner as the author of the message being answered (`VerifiedDiscordTurn.OwnerAuthor`).
   The bridge owns the sheet, checks every field again, keeps an undoable history and rewrites the end of the personality prompt.
