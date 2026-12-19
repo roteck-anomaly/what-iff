@@ -2229,6 +2229,10 @@ func (a *Agent) buildContextBreakdown(chatCtx *chatContext, modelContext *provid
 		breakdown.Provider = chatCtx.modelProvider
 		// The signed reply carries all provider rounds, including tool calls.
 		// Older snapshots and models without usage reports stay unpriced.
+		// The bridge applies the bot's own character sheet changes after it reads this reply.
+		if chatCtx.chat != nil && chatCtx.chat.DiscordTurn.Matches(chatCtx.chat) && chatCtx.chat.DiscordTurn.Character != nil {
+			breakdown.DiscordCharacter = chatCtx.chat.DiscordTurn.Character.Changes()
+		}
 		if chatCtx.chat != nil && chatCtx.chat.DiscordTurn.Matches(chatCtx.chat) && chatCtx.callsReported {
 			for _, call := range chatCtx.calls {
 				source := usageProvider(chatCtx.modelProvider, chatCtx.connection)

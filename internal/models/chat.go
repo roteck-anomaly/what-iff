@@ -2,9 +2,11 @@ package models
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/theimaginaryfoundation/what-iff/internal/modeltypes"
 )
 
 // DiscordPrompts is the owner panel's edit of one personality and its DM
@@ -62,6 +64,12 @@ type VerifiedDiscordTurn struct {
 	Utilities  []UtilityModelSetting
 	Timezone   string
 	OwnerDM    bool
+	// OwnerAuthor is true when the bridge signed the owner's Discord ID as the
+	// author of the message being answered, in the DM or in a paired channel.
+	OwnerAuthor bool
+	// Character collects update_character calls for the reply. Every copy of the
+	// turn shares the same recorder, so a change made through any copy reaches it.
+	Character *DiscordCharacterRecorder
 	// Only the signed owner's current message can authorize sharing. The webhook
 	// converts the named Discord destinations to paired sandbox IDs before dispatch.
 	MemoryChannels                         []uuid.UUID
@@ -71,6 +79,27 @@ type VerifiedDiscordTurn struct {
 	Images                                 [][]byte
 	SharedFacts                            []string
 	UserID, ChatID, PersonalityID, EventID uuid.UUID
+}
+
+// DiscordCharacterRecorder holds the character sheet changes of one signed turn.
+// Tool calls can run at the same time, so the list has its own lock.
+type DiscordCharacterRecorder struct {
+	lock    sync.Mutex
+	changes []modeltypes.DiscordCharacterChange
+}
+
+// Add records one change in the order the bot made it.
+func (recorder *DiscordCharacterRecorder) Add(change modeltypes.DiscordCharacterChange) {
+	recorder.lock.Lock()
+	defer recorder.lock.Unlock()
+	recorder.changes = append(recorder.changes, change)
+}
+
+// Changes returns a copy of the changes recorded so far.
+func (recorder *DiscordCharacterRecorder) Changes() []modeltypes.DiscordCharacterChange {
+	recorder.lock.Lock()
+	defer recorder.lock.Unlock()
+	return append([]modeltypes.DiscordCharacterChange(nil), recorder.changes...)
 }
 
 // IsOwnerDM requires a verified DM event as well as an exact destination.

@@ -554,6 +554,11 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
   Its result (`relayPostResult`, shared with `post_to_buzz` and `post_to_slack`) names the one reply it covers and says a later reply needs another call.
   Carried into later turns (`toolContextPolicyFor`, no expiry), the result is replaced by a past-tense note built from the call's input (`relayPostReplay` in `formatPersistedToolResult`): that call marked its own turn's reply for posting and does not apply to this turn.
   Replaying the call-turn text as it was made a later turn read "the reply you are writing now will be posted" as applying to its own reply (#389); building the note from the input also fixes results stored before the rewording.
+- **WhyNott character tool (`discord_character_tool.go`):** `update_character` lets a paired bot change its own character sheet through the same seams.
+  It is offered only in a paired sandbox answering a signed bridge message (`discordCharacterAvailable`) and saves nothing itself.
+  It records the changed fields and the declared reason on the turn's shared `DiscordCharacterRecorder`, and the reply carries them back as `discord_character`.
+  A reason of `owner_request` is refused unless the bridge signed the owner as the author of the message being answered (`VerifiedDiscordTurn.OwnerAuthor`).
+  The bridge owns the sheet, checks every field again, keeps an undoable history and rewrites the end of the personality prompt.
 - **Buzz relay tool (`buzz_post_tool.go`, ADR 0x028):** `post_to_buzz` is the twin of `post_to_discord` through the same seams: listed in the tool catalog only when the relay is switched on (`buzzrelay.Enabled`), offered only where the persona has an active Buzz binding, channels labelled `Community/#channel` when ambiguous, and a sandboxed chat or a relay thread of any relay reaches only its own channel (a Discord relay thread reaches none of the persona's Buzz channels).
 - **Slack relay tool (`slack_post_tool.go`, ADR 0x032):** `post_to_slack`, the same tool for Slack: listed in the tool catalog only when the relay is switched on (`slackrelay.Enabled`), offered only where the persona's app has an active binding, channels labelled `Workspace/#channel` when ambiguous, and a sandboxed chat or a relay thread of any relay reaches only its own channel.
 

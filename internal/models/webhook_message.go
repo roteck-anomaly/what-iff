@@ -47,20 +47,21 @@ type WebhookChatMessageResponse struct {
 // bookmarks, and storage details such as file keys. Keeping the shape explicit also means a field
 // added to ChatMessage later does not start leaking through this surface by accident.
 type WebhookMessage struct {
-	DiscordUsage              []modeltypes.DiscordCall `json:"discord_usage,omitempty"`
-	ID                        uuid.UUID                `json:"id"`
-	ChatID                    uuid.UUID                `json:"chat_id"`
-	Message                   string                   `json:"message"`
-	Origin                    MessageOrigin            `json:"origin"`
-	ReadStatus                MessageReadStatus        `json:"read_status"`
-	SentAt                    time.Time                `json:"sent_at"`
-	GenerationModel           string                   `json:"generation_model,omitempty"`
-	GenerationPersonality     string                   `json:"generation_personality,omitempty"`
-	GenerationMoodName        string                   `json:"generation_mood_name,omitempty"`
-	GenerationExpressionKey   *string                  `json:"generation_expression_key,omitempty"`
-	GenerationExpressionLabel *string                  `json:"generation_expression_label,omitempty"`
-	LastErrorMessage          *string                  `json:"last_error_message,omitempty"`
-	Attachments               []WebhookAttachment      `json:"attachments,omitempty"`
+	DiscordUsage              []modeltypes.DiscordCall            `json:"discord_usage,omitempty"`
+	DiscordCharacter          []modeltypes.DiscordCharacterChange `json:"discord_character,omitempty"`
+	ID                        uuid.UUID                           `json:"id"`
+	ChatID                    uuid.UUID                           `json:"chat_id"`
+	Message                   string                              `json:"message"`
+	Origin                    MessageOrigin                       `json:"origin"`
+	ReadStatus                MessageReadStatus                   `json:"read_status"`
+	SentAt                    time.Time                           `json:"sent_at"`
+	GenerationModel           string                              `json:"generation_model,omitempty"`
+	GenerationPersonality     string                              `json:"generation_personality,omitempty"`
+	GenerationMoodName        string                              `json:"generation_mood_name,omitempty"`
+	GenerationExpressionKey   *string                             `json:"generation_expression_key,omitempty"`
+	GenerationExpressionLabel *string                             `json:"generation_expression_label,omitempty"`
+	LastErrorMessage          *string                             `json:"last_error_message,omitempty"`
+	Attachments               []WebhookAttachment                 `json:"attachments,omitempty"`
 }
 
 // ChatSummary is a thread's running summary: the text a reply reads in place of every message
@@ -101,6 +102,7 @@ func NewWebhookMessage(m *ChatMessage) WebhookMessage {
 	// and its references to other messages stay outside the webhook projection.
 	if m.ContextBreakdown != nil {
 		out.DiscordUsage = m.ContextBreakdown.DiscordUsage
+		out.DiscordCharacter = m.ContextBreakdown.DiscordCharacter
 	}
 	for _, a := range m.Attachments {
 		if a == nil {

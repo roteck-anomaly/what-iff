@@ -482,6 +482,13 @@ func TestSignedDiscordDispatch(t *testing.T) {
 	require.False(t, agent.lastUserMessageInput.DiscordTurn.OwnerDM)
 	// Media requires the original event, an account-owned job and its actual result in this sandbox.
 	source := agent.lastUserMessageInput.DiscordTurn.EventID
+	// The signed author decides whether update_character accepts a requested change, in a channel too.
+	require.True(t, agent.lastUserMessageInput.DiscordTurn.OwnerAuthor)
+	require.NotNil(t, agent.lastUserMessageInput.DiscordTurn.Character)
+	event.AuthorID, event.MessageID = 77, 67
+	require.Equal(t, 202, post(models.AllWebhookScopes, channel, channel, event, false))
+	require.False(t, agent.lastUserMessageInput.DiscordTurn.OwnerAuthor)
+	event.AuthorID, event.MessageID = 11, 66
 	event.Action, event.JobID, event.ResultID = "media", uuid.New(), uuid.New()
 	job := &models.Job{JobType: "chat_message", Reference: source.String(), ResultID: &event.ResultID}
 	fixture.getJobFn = func(_ context.Context, userID, id uuid.UUID) (*models.Job, error) {

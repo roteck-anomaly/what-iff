@@ -1,0 +1,68 @@
+package agent
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"github.com/theimaginaryfoundation/what-iff/internal/models"
+)
+
+// pairedCharacterChat is a paired sandbox answering one signed message, written by the owner or not.
+func pairedCharacterChat(ownerAuthor bool) *models.Chat {
+	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ContextScope: models.ContextScopeSandbox}
+	chat.DiscordTurn = &models.VerifiedDiscordTurn{ChatID: chat.ID, UserID: chat.UserID, PersonalityID: chat.PersonalityID, EventID: uuid.New(),
+		OwnerAuthor: ownerAuthor, Character: &models.DiscordCharacterRecorder{}}
+	return chat
+}
+
+func TestUpdateCharacterOwnerGuard(t *testing.T) {
+	// Someone else asked for the change: refused, and nothing reaches the reply.
+	stranger := pairedCharacterChat(false)
+	out, err := updateCharacter(stranger, []byte(`{"reason":"owner_request","traits":["Grumpy"]}`))
+	require.NoError(t, err)
+	require.Contains(t, out, "only your owner can ask you to change")
+	require.Empty(t, stranger.DiscordTurn.Character.Changes())
+
+	// The bot's own decision is allowed in the same conversation.
+	out, err = updateCharacter(stranger, []byte(`{"reason":"own_growth","style":"Not set","appearance":"A new scar on the chin."}`))
+	require.NoError(t, err)
+	require.Contains(t, out, "Saved")
+	changes := stranger.DiscordTurn.Character.Changes()
+	require.Len(t, changes, 1)
+	require.Equal(t, "own_growth", changes[0].Reason)
+	require.JSONEq(t, `""`, string(changes[0].Fields["style"]))
+	require.JSONEq(t, `"A new scar on the chin."`, string(changes[0].Fields["appearance"]))
+
+	// The owner's own request is accepted.
+	owner := pairedCharacterChat(true)
+	out, err = updateCharacter(owner, []byte(`{"reason":"owner_request","traits":["Warm","Curious"]}`))
+	require.NoError(t, err)
+	require.Contains(t, out, "Saved")
+	var traits []string
+	require.NoError(t, json.Unmarshal(owner.DiscordTurn.Character.Changes()[0].Fields["traits"], &traits))
+	require.Equal(t, []string{"Warm", "Curious"}, traits)
+}
+
+func TestUpdateCharacterRefusesBadFields(t *testing.T) {
+	chat := pairedCharacterChat(true)
+	for _, input := range []string{
+		`{"reason":"own_growth"}`,
+		`{"reason":"just because","style":"Casual"}`,
+		`{"reason":"own_growth","style":"Loud"}`,
+		`{"reason":"own_growth","traits":["Warm","warm"]}`,
+		`{"reason":"own_growth","traits":["two\nlines"]}`,
+	} {
+		out, err := updateCharacter(chat, []byte(input))
+		require.NoError(t, err, input)
+		require.Contains(t, out, "Not changed", input)
+	}
+	require.Empty(t, chat.DiscordTurn.Character.Changes())
+
+	// Outside a paired, signed turn the tool is disabled and refuses to run.
+	ordinary := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ContextScope: models.ContextScopeSandbox}
+	require.False(t, discordCharacterAvailable(ordinary))
+	_, err := updateCharacter(ordinary, []byte(`{"reason":"own_growth","style":"Casual"}`))
+	require.Error(t, err)
+}

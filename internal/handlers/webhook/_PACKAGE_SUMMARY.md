@@ -16,6 +16,7 @@
   The catalog lists effective reasoning choices, utility service tiers and bridge output presets without exposing connection credentials.
   An owner can request inherited assignments and available image generators with `include_assignments`.
   Signed messages can select separate summary and scratchpad utilities and an exact image engine.
+  A signed message marks whether the owner wrote it (`OwnerAuthor`) and gives the turn a recorder for `update_character`, whose changes the reply returns as `discord_character`.
   Only an explicit `include_output_limits` catalog read contacts configured providers for output maxima and capability restrictions.
   An explicit provider restriction can remove a chat option or disallow pictures for that request.
 

@@ -5,7 +5,10 @@
 // `go generate ./ent`, not checked in).
 package modeltypes
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // ContextBreakdownVersion is the schema version stamped on every persisted ContextBreakdown.
 // Bump it when the shape changes in a way readers must branch on (additive fields do not need
@@ -37,6 +40,15 @@ type DiscordCall struct {
 	Output   int64  `json:"output"`
 }
 
+// DiscordCharacterChange is one update_character call a paired bot made during a signed
+// turn: the character sheet fields it set, by name, and why ("own_growth" or
+// "owner_request"). WhatIff only carries it back on the reply. The bridge owns the
+// sheet, validates every field again and rewrites the prompt.
+type DiscordCharacterChange struct {
+	Fields map[string]json.RawMessage `json:"fields"`
+	Reason string                     `json:"reason"`
+}
+
 // ContextBreakdown is a snapshot of the model context assembled for one assistant turn:
 // the segment rows in the order they were laid out, the estimated total, the display
 // budget, and the model/provider that consumed it. It is captured at generation time and
@@ -46,6 +58,8 @@ type DiscordCall struct {
 // for vendor framing, image input, and other un-attributable tokens.
 type ContextBreakdown struct {
 	DiscordUsage []DiscordCall `json:"discord_usage,omitempty"`
+	// DiscordCharacter lists the character sheet changes a paired bot made in this turn.
+	DiscordCharacter []DiscordCharacterChange `json:"discord_character,omitempty"`
 	// Version is the ContextBreakdownVersion in effect when this snapshot was written.
 	Version     int                  `json:"version"`
 	Segments    []ContextSegmentStat `json:"segments"`

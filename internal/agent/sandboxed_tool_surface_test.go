@@ -48,6 +48,7 @@ var sandboxedToolSurface = map[string]struct {
 	discordPostToolName:                         {true, "a sandboxed chat may only post to its own bound channel (discordChannelsFor); other channels are refused"},
 	buzzPostToolName:                            {true, "a sandboxed chat may only post to its own bound Buzz channel (buzzChannelsFor); other channels are refused"},
 	slackPostToolName:                           {true, "a sandboxed chat may only post to its own bound Slack channel (slackChannelsFor); other channels are refused"},
+	discordCharacterToolName:                    {true, "saves nothing: it records a change on the signed reply, and the owner's bridge decides whether to apply it and keeps an undoable history"},
 	agenttools.CreatePersonalityToolSpec.Name:   {false, "creates a personality in the owner's account, outside the sandbox"},
 	agenttools.UpdatePersonalityToolSpec.Name:   {false, "changes the owner's personality, which every other thread with it shares"},
 	agenttools.EnableConnectorsToolSpec.Name:    {false, "attaches the owner's account connectors; a sandbox sees none"},
@@ -64,6 +65,7 @@ var conditionalSandboxedTools = map[string]struct{}{
 	discordPostToolName:                       {}, // only where the persona's bot has a connected channel
 	buzzPostToolName:                          {}, // only where the persona has a bound Buzz channel
 	slackPostToolName:                         {}, // only where the persona's Slack app has a bound channel
+	discordCharacterToolName:                  {}, // only in a paired sandbox answering a signed bridge message
 	agenttools.EnableConnectorsToolSpec.Name:  {}, // only when the user has a connector that is not on in the thread
 }
 

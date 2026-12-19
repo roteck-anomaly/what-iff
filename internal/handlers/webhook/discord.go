@@ -168,6 +168,10 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		turn.OwnerDM, turn.Context, turn.Images = ownerDM, request.Context, request.Images
+		// The signed author decides whether update_character accepts a requested change.
+		// Only this message turn can record character changes for its reply.
+		turn.OwnerAuthor = request.AuthorID == binding.DiscordUserID
+		turn.Character = &models.DiscordCharacterRecorder{}
 		// ----[ Sharing requested in this one owner DM ]----\
 		// Only the bridge can name destinations. Resolve every Discord ID against the
 		// operator's current binding, excluding the DM, duplicates and partial matches.
