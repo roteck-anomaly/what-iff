@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -104,7 +105,7 @@ func TestUpdateCharacterRefusesBadFields(t *testing.T) {
 		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"not in the prompt","replace":"x"}]}`,
 		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"You","replace":"They"}]}`,
 		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"You talk plainly.","replace":""}]}`,
-		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"You fix old radios.","replace":"You talk plainly."}]}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"You fix old radios.","replace":"` + strings.Repeat("x", 25001) + `"}]}`,
 	} {
 		out, err := updateCharacter(chat, []byte(input))
 		require.NoError(t, err, input)
@@ -130,4 +131,15 @@ func TestUpdateCharacterPromptEditsBuildOnEachOther(t *testing.T) {
 	changes := chat.DiscordTurn.Character.Changes()
 	require.Len(t, changes, 2)
 	require.Equal(t, []modeltypes.DiscordPromptEdit{{Find: "plainly and warmly.", Replace: "warmly and formally."}}, changes[1].PromptEdits)
+}
+
+func TestUpdateCharacterCountsOverlappingText(t *testing.T) {
+	// "aba" appears twice in "ababa", overlapping, so an edit naming it is refused rather than landing in the wrong place.
+	require.Equal(t, 2, countOverlapping("ababa", "aba"))
+	chat := pairedCharacterChat(true)
+	chat.SystemPrompt = "You laugh: ababa."
+	out, err := updateCharacter(chat, []byte(`{"reason":"own_growth","note":"Quieter now.","style":"Formal","prompt_edits":[{"find":"aba","replace":"ha"}]}`))
+	require.NoError(t, err)
+	require.Contains(t, out, "Not changed")
+	require.Empty(t, chat.DiscordTurn.Character.Changes())
 }

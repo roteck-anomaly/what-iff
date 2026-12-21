@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/theimaginaryfoundation/what-iff/internal/agent/tools"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
@@ -40,7 +41,23 @@ const (
 	characterAppearanceLength = 1500
 	characterNoteLength       = 200
 	characterEditLimit        = 20
+	// WhatIff refuses a personality prompt over 25,000 UTF-16 code units.
+	characterPromptLimit = 25000
 )
+
+// countOverlapping counts where part appears in text, overlapping places included, so "aba" appears twice
+// in "ababa". strings.Count skips overlaps, which would let text that really appears twice pass as once.
+func countOverlapping(text, part string) int {
+	count := 0
+	for index := 0; ; {
+		found := strings.Index(text[index:], part)
+		if found == -1 {
+			return count
+		}
+		count++
+		index += found + 1
+	}
+}
 
 var discordCharacterToolSpec = tools.FunctionToolSpec{
 	Name: discordCharacterToolName,
@@ -275,7 +292,8 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 	// ----[ Check the prompt edits ]----\
 	// The same rules the bridge applies, so the bot hears about a mistake while it can still fix it. Each edit is made on the
 	// instructions as they will be once this turn's earlier changes are saved, so a second change can build on the first.
-	// Each find text must appear there exactly once, and each new text exactly once after all the edits, so the owner can undo it.
+	// Each find text must appear there exactly once, overlapping places counted, and the new instructions must fit WhatIff's
+	// limit. The bridge works out the edits it keeps for Undo itself, from the instructions before and after.
 	if len(arguments.PromptEdits) == 0 || len(arguments.PromptEdits) > characterEditLimit {
 		return fmt.Sprintf("Not changed. Send 1 to %d prompt_edits that build this change into your instructions.", characterEditLimit), nil
 	}
@@ -289,15 +307,13 @@ func updateCharacter(chat *models.Chat, input []byte) (string, error) {
 		if edit.Find == "" || edit.Replace == "" || edit.Find == edit.Replace {
 			return "Not changed. Each prompt edit replaces some text with different, non-empty text.", nil
 		}
-		if strings.Count(instructions, edit.Find) != 1 {
+		if countOverlapping(instructions, edit.Find) != 1 {
 			return fmt.Sprintf("Not changed. This find text must appear exactly once in your instructions, copied exactly: %q", edit.Find), nil
 		}
 		instructions = strings.Replace(instructions, edit.Find, edit.Replace, 1)
 	}
-	for _, edit := range arguments.PromptEdits {
-		if strings.Count(instructions, edit.Replace) != 1 {
-			return fmt.Sprintf("Not changed. Each edit's new text must appear only once in your new instructions, so your owner can undo it: %q", edit.Replace), nil
-		}
+	if len(utf16.Encode([]rune(instructions))) > characterPromptLimit {
+		return fmt.Sprintf("Not changed. Your instructions would be over %d characters. Make smaller edits.", characterPromptLimit), nil
 	}
 	// ------- /
 
