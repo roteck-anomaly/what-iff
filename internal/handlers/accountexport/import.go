@@ -679,6 +679,7 @@ func (h *Handler) importPersonalities(ctx context.Context, userID uuid.UUID, zr 
 			SystemPrompt:      pf.SystemPrompt,
 			Scratchpad:        pf.Scratchpad,
 			MemoryPrivacy:     pf.MemoryPrivacy,
+			MemorySharing:     models.MemorySharing(pf.MemorySharing),
 			AutoPinMemories:   pf.AutoPinMemories,
 			CharacterCard:     restoredCard(pf),
 			TurnSettingValues: models.TurnSettingValuesFromStrings(pf.ReasoningEffort, pf.AgentLoop),

@@ -224,12 +224,21 @@ func TestCheckpointFactHashesRespectTheSourceConversation(t *testing.T) {
 	require.NoError(t, err)
 	_, err = store.CreateMemory(ctx, userID, models.Memory{ChatID: chatID, Content: "Archived", Scope: "Chat", Status: models.MemoryStatusInactive, Audience: &private}, nil, personalityID)
 	require.NoError(t, err)
-	hashes, err := store.CheckpointFactHashes(ctx, chat)
+	hashes, err := store.CheckpointFactHashes(ctx, chat, models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityLocal})
 	require.NoError(t, err)
 	require.Equal(t, map[string]bool{
 		CheckpointFactHash("PREFERS tea private"):    true,
 		CheckpointFactHash("Prefers tea restricted"): true,
 		CheckpointFactHash("Prefers tea public"):     true,
+	}, hashes)
+
+	// On open, the public batch merges with public facts and must recognize every other rule instead.
+	hashes, err = store.CheckpointFactHashes(ctx, chat, models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPublic})
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{
+		CheckpointFactHash("PREFERS tea private"):    true,
+		CheckpointFactHash("Prefers tea restricted"): true,
+		CheckpointFactHash("Prefers tea local"):      true,
 	}, hashes)
 }
 
@@ -250,6 +259,7 @@ func TestProtectedCheckpointFoldsAndLinks(t *testing.T) {
 	public := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityPublic}
 	shared, err := store.CreateMemory(ctx, userID, models.Memory{ChatID: chatID, Content: "Shared", Scope: "Chat", Audience: &public}, nil, personalityID)
 	require.NoError(t, err)
+	local := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityLocal}
 
 	// A direct save and a new checkpoint row both stay local, regardless
 	// of the scope requested by the model.
@@ -258,7 +268,7 @@ func TestProtectedCheckpointFoldsAndLinks(t *testing.T) {
 	require.Equal(t, entmemory.ScopeChat, first.Scope)
 	require.NotNil(t, first.Audience)
 	require.Equal(t, string(models.MemoryVisibilityLocal), first.Audience.Visibility)
-	second, err := store.PersistMemoryMergeGroup(ctx, userID, chatID, chatOnlyGroup("Likes coffee", "User"), 1, nil, nil, nil, personalityID, nil, nil, WithLocalCheckpoint())
+	second, err := store.PersistMemoryMergeGroup(ctx, userID, chatID, chatOnlyGroup("Likes coffee", "User"), 1, nil, nil, nil, personalityID, nil, nil, WithCheckpointRule(local))
 	require.NoError(t, err)
 	require.Equal(t, models.MemoryLevelThread, second.Level)
 	require.NotNil(t, second.Audience)
@@ -268,9 +278,9 @@ func TestProtectedCheckpointFoldsAndLinks(t *testing.T) {
 	// target from its audit details or tries the ordinary merge path.
 	sources := []models.MemoryMergeSourceMember{{MemoryID: &first.ID, Content: first.Content}, {MemoryID: &second.ID, Content: second.Content}}
 	group := chatOnlyGroup("Likes coffee", "Chat")
-	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, []uuid.UUID{shared.ID}, nil, personalityID, sources, nil, WithLocalCheckpoint())
+	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, []uuid.UUID{shared.ID}, nil, personalityID, sources, nil, WithCheckpointRule(local))
 	require.ErrorIs(t, err, ErrInvalidRequestBody)
-	_, err = store.PersistMemoryLinkGroup(ctx, userID, chatID, "Chat", "Mixed", []uuid.UUID{first.ID, shared.ID}, nil, sources, nil, personalityID, WithLocalCheckpoint())
+	_, err = store.PersistMemoryLinkGroup(ctx, userID, chatID, "Chat", "Mixed", []uuid.UUID{first.ID, shared.ID}, nil, sources, nil, personalityID, WithCheckpointRule(local))
 	require.ErrorIs(t, err, ErrInvalidRequestBody)
 	_, err = store.PersistMemoryMergeGroup(ctx, userID, otherChatID, group, 2, &first.ID, []uuid.UUID{second.ID}, nil, uuid.Nil, sources, nil)
 	require.ErrorIs(t, err, ErrInvalidRequestBody)
@@ -279,11 +289,11 @@ func TestProtectedCheckpointFoldsAndLinks(t *testing.T) {
 
 	// A valid fold leaves the survivor local. Every newly linked fact
 	// gets its own grant and ID so both can be verified in the next note.
-	survivor, err := store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, []uuid.UUID{second.ID}, nil, personalityID, sources, nil, WithLocalCheckpoint())
+	survivor, err := store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, []uuid.UUID{second.ID}, nil, personalityID, sources, nil, WithCheckpointRule(local))
 	require.NoError(t, err)
 	require.Equal(t, first.ID, survivor.ID)
 	require.Equal(t, models.MemoryVisibilityLocal, survivor.Audience.Visibility)
-	event, err := store.PersistMemoryLinkGroup(ctx, userID, chatID, "User", "Coffee", []uuid.UUID{first.ID}, []LinkGroupNewMember{{Content: "Blue mug"}}, sources[:1], nil, personalityID, WithLocalCheckpoint())
+	event, err := store.PersistMemoryLinkGroup(ctx, userID, chatID, "User", "Coffee", []uuid.UUID{first.ID}, []LinkGroupNewMember{{Content: "Blue mug"}}, sources[:1], nil, personalityID, WithCheckpointRule(local))
 	require.NoError(t, err)
 	require.Len(t, event.LinkedMemoryIDs, 2)
 	linked, err := store.NoteFacts(ctx, userID, personalityID, event.LinkedMemoryIDs)
@@ -304,7 +314,18 @@ func TestProtectedCheckpointFoldsAndLinks(t *testing.T) {
 	require.Zero(t, agentHistory.TotalCount)
 	require.Empty(t, agentHistory.Results)
 	require.NoError(t, store.SetMemoryAudience(ctx, userID, first.ID, public))
-	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, nil, nil, personalityID, sources[:1], nil, WithLocalCheckpoint())
+	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, group, 2, &first.ID, nil, nil, personalityID, sources[:1], nil, WithCheckpointRule(local))
+	require.ErrorIs(t, err, ErrInvalidRequestBody)
+
+	// A server fact on the shared level is Restricted to its own channel, and a new row keeps exactly that rule.
+	// A plan cannot claim a rule that names any other conversation.
+	ownChannel := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{chatID}}
+	restricted, err := store.PersistMemoryMergeGroup(ctx, userID, chatID, chatOnlyGroup("Plays chess", "Chat"), 1, nil, nil, nil, personalityID, nil, nil, WithCheckpointRule(ownChannel))
+	require.NoError(t, err)
+	require.Equal(t, models.MemoryVisibilityRestricted, restricted.Audience.Visibility)
+	require.Equal(t, []uuid.UUID{chatID}, restricted.Audience.AllowedChatIDs)
+	otherChannel := models.MemoryAudience{UserID: userID, PersonalityID: personalityID, Visibility: models.MemoryVisibilityRestricted, AllowedChatIDs: []uuid.UUID{otherChatID}}
+	_, err = store.PersistMemoryMergeGroup(ctx, userID, chatID, chatOnlyGroup("Plays go", "Chat"), 1, nil, nil, nil, personalityID, nil, nil, WithCheckpointRule(otherChannel))
 	require.ErrorIs(t, err, ErrInvalidRequestBody)
 }
 

@@ -455,7 +455,7 @@ func (a *Agent) applyMemoryCompactionPlan(
 		// with no merge event — collapsing brand-new extractions does not change existing agent state.
 		options := foldMemberOptions(fold, sandboxed)
 		if protected {
-			options = append(options, datastore.WithLocalCheckpoint())
+			options = append(options, datastore.WithCheckpointRule(*plan.CheckpointRule))
 		}
 		survivor, err := a.ds.PersistMemoryMergeGroup(
 			ctx,
@@ -508,7 +508,7 @@ func (a *Agent) applyMemoryCompactionPlan(
 		}
 		options := mergeOptions(sandboxed)
 		if protected {
-			options = append(options, datastore.WithLocalCheckpoint())
+			options = append(options, datastore.WithCheckpointRule(*plan.CheckpointRule))
 		}
 		event, err := a.ds.PersistMemoryLinkGroup(
 			ctx,

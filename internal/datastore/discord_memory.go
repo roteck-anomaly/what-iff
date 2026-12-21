@@ -137,6 +137,28 @@ func (d *Datastore) DiscordPrompts(ctx context.Context, userID, chatID, personal
 	return &result, tx.Commit()
 }
 
+// DiscordMemorySharing reads the bot's memory sharing level, or saves level first when it is given. The signed owner
+// DM's binding supplies both IDs, so a form cannot change another bot's level.
+func (d *Datastore) DiscordMemorySharing(ctx context.Context, userID, personalityID uuid.UUID, level *models.MemorySharing) (models.MemorySharing, error) {
+	tx, err := d.dbClient.Tx(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	current, err := d.lockOwnedPersonalityTx(ctx, tx, userID, personalityID)
+	if err != nil {
+		return "", err
+	}
+	if level == nil {
+		return models.MemorySharing(current.MemorySharing), tx.Commit()
+	}
+	// The level decides only facts saved from now on. Every existing fact keeps the rule it has.
+	if err := tx.Personality.UpdateOneID(personalityID).SetMemorySharing(personality.MemorySharing(*level)).Exec(ctx); err != nil {
+		return "", err
+	}
+	return *level, tx.Commit()
+}
+
 // discordFacts is the common boundary for panel reads, edits and fresh sharing.
 // Only individual facts in this bot's current sandboxes qualify. Account
 // memories, source messages, summaries and scratchpads never cross this boundary.

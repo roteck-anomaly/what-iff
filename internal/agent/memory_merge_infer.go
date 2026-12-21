@@ -573,8 +573,10 @@ type memoryCompactionPlan struct {
 	// Only protected checkpoints track the source IDs for their next notes.
 	// Successful folds replace the retired IDs with the survivor's ID.
 	CheckpointSources map[uuid.UUID]bool
-	Folds             []memoryFoldPlan
-	Links             []memoryLinkPlan
+	// CheckpointRule is the one rule every member of a protected checkpoint's plan shares.
+	CheckpointRule *models.MemoryAudience
+	Folds          []memoryFoldPlan
+	Links          []memoryLinkPlan
 }
 
 // memoryFoldPlan is one consolidate/create action ready for PersistMemoryMergeGroup.

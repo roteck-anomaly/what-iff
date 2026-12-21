@@ -95,6 +95,7 @@ func toChatModel(e *ent.Chat) *models.Chat {
 	if e.Edges.Personality != nil {
 		chatModel.PersonalityID = e.Edges.Personality.ID
 		chatModel.MemoryPrivacy = e.Edges.Personality.MemoryPrivacy
+		chatModel.MemorySharing = models.MemorySharing(e.Edges.Personality.MemorySharing)
 		// Plain columns do not prove which facts produced a note. GetChat restores
 		// only verified notes for this destination after loading the personality.
 		if chatModel.MemoryPrivacy {

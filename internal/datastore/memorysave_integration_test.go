@@ -101,6 +101,84 @@ func TestDiscordOwnerMemoryPrivacy(t *testing.T) {
 	require.Equal(t, content, facts[0].Content)
 }
 
+// The bot's sharing level decides the rule of a fact it saves on its own. A server fact on shared reaches only that
+// channel and the owner's DMs, and only open lets the bot make a new DM fact public without being asked.
+func TestMemorySharingLevels(t *testing.T) {
+	store, database := datastore.NewMemorySaveTestDatastore(t)
+	userID := datastore.InsertMemorySaveTestUser(t, database)
+	personalityID := datastore.InsertMemorySaveTestPersonality(t, database, userID, true)
+	ownerID := datastore.InsertMemorySaveTestChat(t, database, userID, personalityID)
+	channelID := datastore.InsertMemorySaveTestChat(t, database, userID, personalityID)
+	otherChannelID := datastore.InsertMemorySaveTestChat(t, database, userID, personalityID)
+	_, err := database.Exec(`
+		ALTER TABLE chats ADD COLUMN source text;
+		ALTER TABLE chats ADD COLUMN import_hash text;
+		ALTER TABLE chats ADD COLUMN rehydration_state text;
+		UPDATE chats SET context_scope = 'sandbox';
+	`)
+	require.NoError(t, err)
+	paired := []uuid.UUID{ownerID, channelID, otherChannelID}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"object":"list","data":[{"object":"embedding","index":0,"embedding":[0.1]}],"model":"test"}`))
+	}))
+	defer server.Close()
+	client := openai.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"), option.WithMaxRetries(0))
+	tool := tools.NewVectorStoreMemoryTool(store, &client, zap.NewNop())
+	// save calls the tool from chatID as the model would and returns the saved visibility, or "" when it was refused.
+	save := func(chatID uuid.UUID, sharing models.MemorySharing, arguments map[string]string) string {
+		t.Helper()
+		turn := &models.VerifiedDiscordTurn{UserID: userID, PersonalityID: personalityID, ChatID: chatID, EventID: uuid.New(), OwnerDM: chatID == ownerID, PairedChats: paired}
+		chat := &models.Chat{ID: chatID, UserID: userID, PersonalityID: personalityID, ContextScope: models.ContextScopeSandbox, DiscordTurn: turn, MemoryPrivacy: true, MemorySharing: sharing}
+		input, err := json.Marshal(arguments)
+		require.NoError(t, err)
+		output, err := tool.CreateMemoryTool(t.Context(), chat, input)
+		require.NoError(t, err)
+		var result struct {
+			Success    bool   `json:"success"`
+			Visibility string `json:"visibility"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(output), &result))
+		return result.Visibility
+	}
+	// recallable lists the facts the bot may bring up in destination, a conversation other than where they were saved.
+	recallable := func(destination uuid.UUID) []string {
+		t.Helper()
+		turn := &models.VerifiedDiscordTurn{UserID: userID, PersonalityID: personalityID, ChatID: destination, EventID: uuid.New(), OwnerDM: destination == ownerID, PairedChats: paired}
+		chat := &models.Chat{ID: destination, UserID: userID, PersonalityID: personalityID, ContextScope: models.ContextScopeSandbox, DiscordTurn: turn, MemoryPrivacy: true}
+		facts, err := store.DiscordMemories(t.Context(), turn, chat, 0, false)
+		require.NoError(t, err)
+		contents := []string{}
+		for _, fact := range facts {
+			contents = append(contents, fact.Content)
+		}
+		return contents
+	}
+
+	// A server fact is local on strict, and reaches the owner's DMs but no other channel on shared and open.
+	require.Equal(t, "local", save(channelID, models.MemorySharingStrict, map[string]string{"content": "Strict server fact"}))
+	require.Equal(t, "restricted", save(channelID, models.MemorySharingShared, map[string]string{"content": "Shared server fact"}))
+	require.Equal(t, "restricted", save(channelID, models.MemorySharingOpen, map[string]string{"content": "Open server fact"}))
+	require.ElementsMatch(t, []string{"Shared server fact", "Open server fact"}, recallable(ownerID))
+	require.Empty(t, recallable(otherChannelID))
+
+	// In the owner's DMs, only open lets the bot make a new fact public on its own, and never an existing one.
+	require.Equal(t, "", save(ownerID, models.MemorySharingShared, map[string]string{"visibility": "public", "content": "Likes chess"}))
+	require.Equal(t, "public", save(ownerID, models.MemorySharingOpen, map[string]string{"visibility": "public", "content": "Likes chess"}))
+	require.Equal(t, "local", save(ownerID, models.MemorySharingOpen, map[string]string{"visibility": "local", "content": "Has a doctor's visit Friday"}))
+	facts, err := store.DiscordMemories(t.Context(), &models.VerifiedDiscordTurn{UserID: userID, PersonalityID: personalityID, ChatID: ownerID, EventID: uuid.New(), OwnerDM: true, PairedChats: paired}, nil, 0, false)
+	require.NoError(t, err)
+	var private *models.Memory
+	for _, fact := range facts {
+		if fact.Content == "Has a doctor's visit Friday" {
+			private = fact
+		}
+	}
+	require.NotNil(t, private)
+	require.Equal(t, "", save(ownerID, models.MemorySharingOpen, map[string]string{"visibility": "public", "content": private.Content, "memory_id": "memory:" + private.ID.String()}))
+	require.Equal(t, []string{"Likes chess"}, recallable(otherChannelID))
+}
+
 // memorysave against the real entity writes (ADR 0x059): a save creates and then appends to an
 // agent page, pins it the way memories are pinned, and leaves a page alone once the user has
 // edited it in the Memories panel (which clears the "last written by" provenance).

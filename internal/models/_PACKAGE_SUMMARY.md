@@ -92,6 +92,8 @@
   `MemoryMergeEventFilters.OnlyChatID` limits merge history to folds of memories created in one chat.
 - **Memory audience:** `Memory.Audience` holds an optional internal `MemoryAudience` for a single account and personality.
   `MemoryVisibility` distinguishes private, restricted, local and public recall by WhatIff chat ID.
+  `MemorySharing` (strict, shared, open) is a protected personality's rule for the facts it saves on its own, and `Chat.NewFactAudience` turns it into a fact's rule for one place.
+  `MemoryAudience.SameRule` compares two rules, because automatic merges combine only facts with the same rule.
   Private access depends on a request-only `VerifiedDiscordTurn` on the destination chat, while a restricted grant can also name an exact destination.
   The pairing never comes from a memory row or chat JSON.
   The datastore restores the saved rule and the memory owner's ID while leaving the verified DM ID unset.

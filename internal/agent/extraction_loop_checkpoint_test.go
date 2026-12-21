@@ -19,6 +19,7 @@ import (
 
 	"github.com/theimaginaryfoundation/what-iff/ent"
 	entmemory "github.com/theimaginaryfoundation/what-iff/ent/memory"
+	entpersonality "github.com/theimaginaryfoundation/what-iff/ent/personality"
 	"github.com/theimaginaryfoundation/what-iff/internal/agent/provider"
 	"github.com/theimaginaryfoundation/what-iff/internal/agent/tools"
 	"github.com/theimaginaryfoundation/what-iff/internal/datastore"
@@ -488,6 +489,73 @@ func TestCheckpointUsesOnlyVerifiedFacts(t *testing.T) {
 			require.Equal(t, chat.PersonalityID, local.Audience.PersonalityID)
 			require.Contains(t, loaded.NoteMemoryIDs, local.ID)
 			require.Contains(t, loaded.NoteMemoryIDs, fact.ID)
+		})
+	}
+}
+
+// A checkpoint gives each new fact the rule the bot's sharing level sets for its place. Only the owner's DMs on open
+// ask the memory model which facts are harmless, and only those become public.
+func TestCheckpointFollowsMemorySharing(t *testing.T) {
+	for _, entry := range []struct {
+		name          string
+		sharing       models.MemorySharing
+		ownerDM       bool
+		chess, doctor models.MemoryVisibility
+	}{
+		{"Open DM", models.MemorySharingOpen, true, models.MemoryVisibilityPublic, models.MemoryVisibilityLocal},
+		{"Shared DM", models.MemorySharingShared, true, models.MemoryVisibilityLocal, models.MemoryVisibilityLocal},
+		{"Open server", models.MemorySharingOpen, false, models.MemoryVisibilityRestricted, models.MemoryVisibilityRestricted},
+		{"Strict server", models.MemorySharingStrict, false, models.MemoryVisibilityLocal, models.MemoryVisibilityLocal},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			agent, store, client, userID, chat := newSkillsAgentFixture(t)
+			ctx := withTestUtilityModels(context.Background())
+			withPersonality(t, store, client, userID, chat)
+			_, err := client.ExecContext(ctx, "CREATE TABLE embeddings (id uuid PRIMARY KEY, embedding text NOT NULL, embedding_memory uuid NOT NULL)")
+			require.NoError(t, err)
+			require.NoError(t, client.Personality.UpdateOneID(chat.PersonalityID).SetMemoryPrivacy(true).SetMemorySharing(entpersonality.MemorySharing(entry.sharing)).Exec(ctx))
+			chat, err = store.GetChat(ctx, userID, chat.ID)
+			require.NoError(t, err)
+			require.Equal(t, entry.sharing, chat.MemorySharing)
+			chat.DiscordTurn = &models.VerifiedDiscordTurn{UserID: userID, PersonalityID: chat.PersonalityID, ChatID: chat.ID, EventID: uuid.New(), OwnerDM: entry.ownerDM, PairedChats: []uuid.UUID{chat.ID}}
+
+			// The extractor marks the chess fact harmless in every case. Only the open DM may act on that.
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				if strings.HasSuffix(request.URL.Path, "/embeddings") {
+					_, _ = io.WriteString(writer, `{"data":[{"index":0,"embedding":[0.2,0.5]}]}`)
+					return
+				}
+				body, err := io.ReadAll(request.Body)
+				assert.NoError(t, err)
+				if strings.Contains(string(body), "MemoryExtraction") {
+					assert.Equal(t, entry.sharing == models.MemorySharingOpen && entry.ownerDM, strings.Contains(string(body), "shareable"))
+					_, _ = io.WriteString(writer, responseTextJSONBody("resp_extract", `{\"memories\":[{\"content\":\"Likes chess\",\"scope\":\"Chat\",\"confidence\":\"high\",\"shareable\":true},{\"content\":\"Has a doctor visit on Friday\",\"scope\":\"Chat\",\"confidence\":\"high\",\"shareable\":false}]}`))
+					return
+				}
+				_, _ = io.WriteString(writer, responseTextJSONBody("resp_notes", `{\"summary\":\"Chess and a visit\",\"scratchpad\":\"\"}`))
+			}))
+			defer server.Close()
+			agent.OpenAIProvider = newHTTPTestOpenAIProvider(server.URL)
+			embeddingClient := openai.NewClient(option.WithAPIKey("test-key"), option.WithBaseURL(server.URL))
+			agent.memoryTool = tools.NewVectorStoreMemoryTool(store, &embeddingClient, zap.NewNop())
+
+			message, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "I like chess. I have a doctor visit on Friday.", Origin: models.MessageOriginUser})
+			require.NoError(t, err)
+			reply, err := store.CreateChatMessage(ctx, userID, models.ChatMessage{ChatID: chat.ID, Message: "Noted.", Origin: models.MessageOriginAssistant})
+			require.NoError(t, err)
+			agent.runCheckpointClaude(ctx, userID, message, reply, &chatContext{chat: chat}, 1, &provider.ModelContext{}, "test")
+
+			for content, visibility := range map[string]models.MemoryVisibility{"Likes chess": entry.chess, "Has a doctor visit on Friday": entry.doctor} {
+				saved, err := client.Memory.Query().Where(entmemory.Content(content)).Only(ctx)
+				require.NoError(t, err, content)
+				require.Equal(t, string(visibility), saved.Audience.Visibility, content)
+				if visibility == models.MemoryVisibilityRestricted {
+					require.Equal(t, []uuid.UUID{chat.ID}, saved.Audience.AllowedChatIDs)
+				} else {
+					require.Empty(t, saved.Audience.AllowedChatIDs)
+				}
+			}
 		})
 	}
 }

@@ -46,8 +46,9 @@ Application **repository layer** over Ent: CRUD, ownership checks, pagination, v
     The first audience also enables persistent note verification for its personality.
     Further unlabelled saves from its conversations receive Chat scope and a Local audience.
     `CheckpointUserMessages` reads only eligible user text from the current chat window.
-    `CheckpointFactHashes` returns normalized hashes of active non-local thread facts for the same owner, personality and chat without disclosing their contents to the merge model.
-    `WithLocalCheckpoint` requires the chat's current protected personality and locks the local facts for comparison before each fold or link.
+    `CheckpointFactHashes` returns normalized hashes of active thread facts with any rule other than the given one, for the same owner, personality and chat, without disclosing their contents to the merge model.
+    `WithCheckpointRule` requires the chat's current protected personality, accepts only Local, Public or Restricted to this chat alone, and locks the facts with exactly that rule for comparison before each fold or link.
+    `DiscordMemorySharing` reads or saves the personality's `memory_sharing` level (strict, shared or open), which decides only facts saved afterwards.
     Ordinary merges reject labelled targets and the owner's full lifecycle history stays out of agent searches on accounts using memory privacy.
     `SaveCheckpointNotes` binds both generated notes to the same source revisions and advances the window in the same transaction.
     `GetChat` rechecks the exact text, complete source list and current permissions before returning a summary or scratchpad.

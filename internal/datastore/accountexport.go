@@ -256,6 +256,7 @@ func (d *Datastore) ExportPersonalityInputs(ctx context.Context, userID uuid.UUI
 			Name:            p.Name,
 			SystemPrompt:    p.SystemPrompt,
 			MemoryPrivacy:   p.MemoryPrivacy,
+			MemorySharing:   string(p.MemorySharing),
 			AutoPinMemories: p.AutoPinMemories,
 			CreatedAt:       p.CreatedAt,
 			UpdatedAt:       p.UpdatedAt,

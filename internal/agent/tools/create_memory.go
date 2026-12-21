@@ -157,7 +157,10 @@ func (t *VectorStoreMemoryTool) CreateMemoryToolAs(ctx context.Context, chat *mo
 			}
 			audience.AllowedChatIDs = turn.MemoryChannels
 		case models.MemoryVisibilityPublic:
-			if !turn.MemoryPublic || len(turn.MemoryChannels) != 0 {
+			// On open the bot may also judge a new fact harmless enough for every conversation. Widening an
+			// existing fact still needs the owner's own request.
+			judged := chat.MemorySharing == models.MemorySharingOpen && memoryArgs.MemoryID == ""
+			if (!turn.MemoryPublic && !judged) || len(turn.MemoryChannels) != 0 {
 				return marshalToolResult(createMemoryToolResult{Error: "Public recall requires an explicit request to remember everywhere. No change made."}, "create_memory")
 			}
 		default:
@@ -183,6 +186,14 @@ func (t *VectorStoreMemoryTool) CreateMemoryToolAs(ctx context.Context, chat *mo
 			}
 			return marshalToolResult(createMemoryToolResult{Success: true, MemoryID: fact.ID.String(), Content: fact.Content, Scope: MemoryScopeChat, Visibility: edit.Visibility}, "create_memory")
 		}
+	}
+	// ------- /
+
+	// ----[ The bot's own rule for this place ]----\
+	// A protected chat that chose no visibility saves the fact with the rule its sharing level gives this place.
+	if audience == nil && chat.MemoryPrivacy {
+		memoryArgs.Scope = MemoryScopeChat
+		audience = chat.NewFactAudience()
 	}
 	// ------- /
 

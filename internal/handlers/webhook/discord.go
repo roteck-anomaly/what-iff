@@ -32,6 +32,7 @@ type discordRequest struct {
 	ImageModel          string                       `json:"image_model,omitempty"`
 	ImagePermissions    map[uuid.UUID]*bool          `json:"image_permissions,omitempty"`
 	Prompts             *models.DiscordPrompts       `json:"prompts,omitempty"`
+	MemorySharing       *models.MemorySharing        `json:"memory_sharing,omitempty"`
 	SetupName           string                       `json:"setup_name,omitempty"`
 	SetupPrompt         string                       `json:"setup_prompt,omitempty"`
 	SetupPersonalityID  uuid.UUID                    `json:"setup_personality_id,omitempty"`
@@ -298,6 +299,22 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]bool{"saved": true})
+	case "memory_sharing", "save_memory_sharing":
+		// Only the signed owner route reads or changes how widely the bot shares the facts it saves on its own.
+		if (request.Action == "save_memory_sharing") != (request.MemorySharing != nil) {
+			deny()
+			return
+		}
+		if level := request.MemorySharing; level != nil && *level != models.MemorySharingStrict && *level != models.MemorySharingShared && *level != models.MemorySharingOpen {
+			deny()
+			return
+		}
+		level, err := h.provider.DiscordMemorySharing(ctx, userID, binding.PersonalityID, request.MemorySharing)
+		if err != nil {
+			handlerutils.RespondWithError(w, h.logger, http.StatusConflict, handlerutils.CodeNotSet, "Reload the bot before changing memory sharing", nil)
+			return
+		}
+		handlerutils.RespondWithJSON(w, h.logger, http.StatusOK, map[string]models.MemorySharing{"memory_sharing": level})
 	case "prompts", "save_prompts":
 		// The signed DM binding supplies both IDs. A form cannot redirect a
 		// scratchpad edit to a different conversation or personality.

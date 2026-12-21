@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -32,19 +33,19 @@ import (
 type MergeGroupOption func(*mergeGroupOptions)
 
 type mergeGroupOptions struct {
-	localCheckpoint bool
-	chatOnly        bool
-	newOrigin       *models.MemoryOrigin
+	checkpointRule *models.MemoryAudience
+	chatOnly       bool
+	newOrigin      *models.MemoryOrigin
 }
 
 // ----[ Visibility boundaries for automatic folds and links ]----\
 
-// WithLocalCheckpoint marks a plan built only from this chat's local facts.
-// A regular checkpoint that started before privacy was enabled cannot claim
+// WithCheckpointRule marks a plan built only from this chat's facts that share rule, which every
+// new row also gets. A regular checkpoint that started before privacy was enabled cannot claim
 // this permission merely because the chat now belongs to a protected bot.
-func WithLocalCheckpoint() MergeGroupOption {
+func WithCheckpointRule(rule models.MemoryAudience) MergeGroupOption {
 	return func(options *mergeGroupOptions) {
-		options.localCheckpoint = true
+		options.checkpointRule = &rule
 		options.chatOnly = true
 	}
 }
@@ -52,7 +53,8 @@ func WithLocalCheckpoint() MergeGroupOption {
 // mergeAudienceTx checks the current bot and locks the existing members in ID
 // order before any survivor is rewritten, linked or retired. An ordinary merge
 // cannot absorb a labelled fact, even if the caller left it out of its audit list.
-func mergeAudienceTx(ctx context.Context, transaction *ent.Tx, userID, chatID, personalityID uuid.UUID, local bool, existingIDs []uuid.UUID, sources []models.MemoryMergeSourceMember) (*entschema.MemoryAudience, error) {
+func mergeAudienceTx(ctx context.Context, transaction *ent.Tx, userID, chatID, personalityID uuid.UUID, rule *models.MemoryAudience, existingIDs []uuid.UUID, sources []models.MemoryMergeSourceMember) (*entschema.MemoryAudience, error) {
+	local := rule != nil
 	protectedID, err := transaction.Chat.Query().Where(entchat.ID(chatID), entchat.HasOwnerWith(user.ID(userID))).
 		QueryPersonality().Where(personality.MemoryPrivacy(true)).OnlyID(ctx)
 	if err != nil && !ent.IsNotFound(err) {
@@ -62,9 +64,15 @@ func mergeAudienceTx(ctx context.Context, transaction *ent.Tx, userID, chatID, p
 		return nil, ErrInvalidRequestBody
 	}
 
+	// Only the rules a checkpoint gives new facts can be merged automatically: Local, Restricted to this
+	// chat alone, and Public. Anything else the owner chose stays out of every merge.
 	var audience *entschema.MemoryAudience
 	if local {
-		audience = &entschema.MemoryAudience{PersonalityID: personalityID, Visibility: string(models.MemoryVisibilityLocal)}
+		ownRestricted := rule.Visibility == models.MemoryVisibilityRestricted && slices.Equal(rule.AllowedChatIDs, []uuid.UUID{chatID})
+		if rule.PersonalityID != personalityID || (rule.Visibility != models.MemoryVisibilityLocal && rule.Visibility != models.MemoryVisibilityPublic && !ownRestricted) {
+			return nil, ErrInvalidRequestBody
+		}
+		audience = &entschema.MemoryAudience{PersonalityID: personalityID, Visibility: string(rule.Visibility), AllowedChatIDs: rule.AllowedChatIDs}
 	}
 	if len(existingIDs) == 0 {
 		return audience, nil
@@ -96,7 +104,7 @@ func mergeAudienceTx(ctx context.Context, transaction *ent.Tx, userID, chatID, p
 		if local {
 			text, included := originalText[row.ID]
 			if !included || text != strings.TrimSpace(row.Content) || row.Audience == nil || row.Audience.PersonalityID != personalityID ||
-				row.Audience.Visibility != audience.Visibility || (row.PinnedPersonalityID != nil && *row.PinnedPersonalityID != personalityID) {
+				row.Audience.Visibility != audience.Visibility || !slices.Equal(row.Audience.AllowedChatIDs, audience.AllowedChatIDs) || (row.PinnedPersonalityID != nil && *row.PinnedPersonalityID != personalityID) {
 				return nil, ErrInvalidRequestBody
 			}
 		}
@@ -208,7 +216,7 @@ func (d *Datastore) PersistMemoryMergeGroup(
 			return nil, err
 		}
 	}
-	audience, err := mergeAudienceTx(ctx, tx, userID, chatID, activePersonalityID, mergeOpts.localCheckpoint, existingIDs, sourceMembers)
+	audience, err := mergeAudienceTx(ctx, tx, userID, chatID, activePersonalityID, mergeOpts.checkpointRule, existingIDs, sourceMembers)
 	if err != nil {
 		return nil, rollbackWith(tx, d.logger, err)
 	}
@@ -368,7 +376,7 @@ func (d *Datastore) PersistMemoryLinkGroup(
 		}
 	}
 
-	audience, err := mergeAudienceTx(ctx, tx, userID, chatID, activePersonalityID, linkOpts.localCheckpoint, existingMemberIDs, sourceMembers)
+	audience, err := mergeAudienceTx(ctx, tx, userID, chatID, activePersonalityID, linkOpts.checkpointRule, existingMemberIDs, sourceMembers)
 	if err != nil {
 		return nil, rollbackWith(tx, d.logger, err)
 	}

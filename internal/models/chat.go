@@ -126,12 +126,25 @@ func DiscordTurnFromContext(ctx context.Context) *VerifiedDiscordTurn {
 	return binding
 }
 
+// NewFactAudience is the rule for a fact this protected chat saves on its own. A fact from the owner's DMs, or
+// from a conversation whose place this turn cannot prove, stays Local. On shared or open, a fact from a paired
+// server channel is Restricted to that channel, which also lets the owner's DMs recall it.
+func (chat *Chat) NewFactAudience() *MemoryAudience {
+	audience := &MemoryAudience{Visibility: MemoryVisibilityLocal, UserID: chat.UserID, PersonalityID: chat.PersonalityID}
+	if (chat.MemorySharing == MemorySharingShared || chat.MemorySharing == MemorySharingOpen) && chat.DiscordTurn.Matches(chat) && !chat.DiscordTurn.OwnerDM {
+		audience.Visibility, audience.AllowedChatIDs = MemoryVisibilityRestricted, []uuid.UUID{chat.ID}
+	}
+	return audience
+}
+
 // Chat represents a named chat session that allows users to maintain specific contexts for particular tasks
 type Chat struct {
 	// This turn's verified destination accompanies memory and note checks, never chat JSON.
 	DiscordTurn *VerifiedDiscordTurn `json:"-"`
 	// MemoryPrivacy requires verified source memories before using a shared note.
 	MemoryPrivacy bool `json:"-"`
+	// MemorySharing is the personality's rule for new facts (models.MemorySharing).
+	MemorySharing MemorySharing `json:"-"`
 	// Keep only the IDs behind notes that passed the current read check. The
 	// next checkpoint can reload their facts without copying previous prose.
 	NoteMemoryIDs []uuid.UUID `json:"-"`

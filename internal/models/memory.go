@@ -27,6 +27,19 @@ const (
 	MemoryVisibilityPublic     MemoryVisibility = "public"
 )
 
+// MemorySharing is a protected bot's rule for the facts it saves on its own, chosen by the owner.
+// It never changes a fact that already has a rule, and the owner can still change any single fact.
+type MemorySharing string
+
+const (
+	// MemorySharingStrict keeps every new fact in the conversation it came from.
+	MemorySharingStrict MemorySharing = "strict"
+	// MemorySharingShared also lets the owner's DMs recall a fact learned in a server channel.
+	MemorySharingShared MemorySharing = "shared"
+	// MemorySharingOpen is shared, and also lets the bot make a harmless fact from the owner's DMs public.
+	MemorySharingOpen MemorySharing = "open"
+)
+
 // MemoryAudience describes one fact's permitted destinations within one account and personality.
 // IDs refer to WhatIff chats. A Discord channel and a thread inside it need distinct chat IDs
 // to be independently selectable. Names and message text never confer access.
@@ -64,6 +77,13 @@ func (audience *MemoryAudience) Allows(chat *Chat, sourceChatID uuid.UUID) bool 
 	default:
 		return false
 	}
+}
+
+// SameRule reports whether two rules allow exactly the same destinations. Automatic merges combine
+// only facts with the same rule, so a merge can never widen or narrow what anyone chose.
+func (audience *MemoryAudience) SameRule(other *MemoryAudience) bool {
+	return audience != nil && other != nil && audience.Visibility == other.Visibility && audience.PersonalityID == other.PersonalityID &&
+		slices.Equal(audience.AllowedChatIDs, other.AllowedChatIDs)
 }
 
 // NoteReadableBy requires every source to have an explicit, current grant. A nil

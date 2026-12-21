@@ -10,6 +10,7 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/theimaginaryfoundation/what-iff/internal/agent/provider"
 	agenttools "github.com/theimaginaryfoundation/what-iff/internal/agent/tools"
+	"github.com/theimaginaryfoundation/what-iff/internal/models"
 	"go.uber.org/zap"
 )
 
@@ -40,6 +41,8 @@ func (chatCtx *chatContext) agentToolSpecs(includeMoodTools bool) []agenttools.F
 				specification.Description += " This DM permits public if the owner explicitly requested it."
 			case len(turn.MemoryChannels) != 0:
 				specification.Description += fmt.Sprintf(" This DM permits restricted for exactly the %d paired destination(s) named by the owner.", len(turn.MemoryChannels))
+			case chatCtx.chat.MemorySharing == models.MemorySharingOpen:
+				specification.Description += " This DM permits private and local, and public for a new fact that is clearly harmless to mention in any paired conversation, such as a taste, a hobby or a plan. Keep anything about health, money, relationships, where the owner lives or works, other people, or anything said in confidence local. When unsure, use local. To share an existing fact or name a channel, ask the owner to say 'share this in #channel' or 'remember this everywhere'."
 			default:
 				specification.Description += " This DM permits private and local only. For wider sharing ask the owner to explicitly say 'share this in #channel' or 'remember this everywhere'."
 			}

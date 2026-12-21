@@ -13334,7 +13334,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        action: "message" | "list" | "list_archived" | "save" | "archive_memory" | "restore_memory" | "delete_memory" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts" | "save_image_permissions";
+                        action: "message" | "list" | "list_archived" | "save" | "archive_memory" | "restore_memory" | "delete_memory" | "think" | "models" | "media" | "archive" | "providers" | "provider_models" | "save_provider_models" | "provider_settings" | "add_provider" | "replace_provider_key" | "remove_provider" | "new_personality" | "new_sandbox" | "prompts" | "save_prompts" | "memory_sharing" | "save_memory_sharing" | "save_image_permissions";
                         setup_name?: string;
                         setup_prompt?: string;
                         /** Format: uuid */
@@ -13376,6 +13376,11 @@ export interface paths {
                         image_permissions?: {
                             [key: string]: boolean;
                         };
+                        /**
+                         * @description Signed owner save_memory_sharing only. How widely the bot shares the facts it saves on its own from now on.
+                         * @enum {string}
+                         */
+                        memory_sharing?: "strict" | "shared" | "open";
                         /** @description Enable ordinary fact recall and saving for this turn. */
                         remember?: boolean;
                         /** @description Signed owner DM message only. Permit public recall for an explicitly requested fact on this turn. */

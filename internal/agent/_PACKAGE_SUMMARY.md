@@ -495,8 +495,10 @@ Subpackages: `provider/` (model context & SDK mapping), `tools/` (per-tool imple
 - **Verified checkpoint notes** in `conversation_summary.go` share one isolated request for identical assignments and otherwise use separate requests with the same facts when `Chat.MemoryPrivacy` is set.
   Only fresh, explicitly labelled facts enter the request, including the verified sources of previous notes.
   A separate extraction request sees only user text from this checkpoint window and respects the turn and history memory switches.
-  Candidate text and proposed fold wording that match a saved non-local fact from this chat are excluded from local writes.
-  New facts and the verified local subset enter grouping without the previous response, shared recall or persona instructions.
+  New facts get the rule of the personality's sharing level for this place (`Chat.NewFactAudience`), or Public when the open level's owner-DM extraction marks them shareable (`judgesSharing`).
+  Each rule's facts are grouped separately, with only this chat's verified facts that have exactly that rule.
+  Candidate text and proposed fold wording that match a saved fact from this chat with another rule are excluded from that rule's writes.
+  New facts and the verified same-rule subset enter grouping without the previous response, shared recall or persona instructions.
   The plan follows committed survivors and linked rows and removes retired IDs before reloading the facts for both notes.
   A failed protected write or an unverifiable source set leaves the checkpoint window unchanged.
   Personality overrides cannot substitute raw scratchpad prose.

@@ -133,9 +133,20 @@ func (a *Agent) relayPlatformForChat(ctx context.Context, userID uuid.UUID, chat
 
 var relayMemoryExtractionSchema = provider.GenerateSchema[models.ExtractedRelayMemoryResponse]()
 
+var shareableMemoryExtractionSchema = provider.GenerateSchema[models.ExtractedShareableMemoryResponse]()
+
+// judgesSharing reports whether this checkpoint labels each new fact harmless or not: only in the verified owner
+// DM of a protected bot on the open sharing level.
+func (c *chatContext) judgesSharing() bool {
+	return c != nil && c.chat != nil && c.chat.MemoryPrivacy && c.chat.MemorySharing == models.MemorySharingOpen && c.chat.DiscordTurn.IsOwnerDM(c.chat)
+}
+
 // memoryExtractionSchemaFor picks the extraction schema: the speaker variant in a Discord
 // relay thread, the default otherwise.
 func memoryExtractionSchemaFor(chatCtx *chatContext) map[string]interface{} {
+	if chatCtx.judgesSharing() {
+		return shareableMemoryExtractionSchema
+	}
 	if chatCtx.externalMemoryChat() {
 		return relayMemoryExtractionSchema
 	}
@@ -145,6 +156,21 @@ func memoryExtractionSchemaFor(chatCtx *chatContext) map[string]interface{} {
 // decodeExtractedMemories parses an extraction response in the schema memoryExtractionSchemaFor
 // chose. The speaker is kept only in a relay thread.
 func decodeExtractedMemories(chatCtx *chatContext, raw []byte) ([]models.ExtractedMemory, error) {
+	if chatCtx.judgesSharing() {
+		var shareable models.ExtractedShareableMemoryResponse
+		if err := json.Unmarshal(raw, &shareable); err != nil {
+			return nil, err
+		}
+		// Keep an omitted array distinct from a successful empty extraction.
+		if shareable.Memories == nil {
+			return nil, nil
+		}
+		extracted := make([]models.ExtractedMemory, 0, len(shareable.Memories))
+		for _, fact := range shareable.Memories {
+			extracted = append(extracted, models.ExtractedMemory{Content: fact.Content, Scope: fact.Scope, Confidence: fact.Confidence, Shareable: fact.Shareable})
+		}
+		return extracted, nil
+	}
 	if chatCtx.externalMemoryChat() {
 		var relay models.ExtractedRelayMemoryResponse
 		if err := json.Unmarshal(raw, &relay); err != nil {

@@ -332,6 +332,8 @@ func (a *Agent) handleEphemeralPrompt(
 		if err == nil && personality != nil {
 			chatCtx.chat.PersonalityID = personality.ID
 			chatCtx.chat.SystemPrompt = personality.SystemPrompt
+			// New facts follow the sharing level of the personality actually answering.
+			chatCtx.chat.MemorySharing = personality.MemorySharing
 			if chatCtx.chat.MemoryPrivacy || personality.MemoryPrivacy {
 				// A personality override changes the destination. Never inherit the
 				// original bot's grants or import another bot's raw scratchpad.

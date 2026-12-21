@@ -9,12 +9,14 @@ import (
 
 type Personality struct {
 	// MemoryPrivacy requires verified source memories before using a shared note.
-	MemoryPrivacy     bool      `json:"-"`
-	ID                uuid.UUID `json:"id"`
-	Name              string    `json:"name"`
-	SystemPrompt      string    `json:"system_prompt"`
-	Scratchpad        string    `json:"scratchpad"`
-	ScratchpadHistory []string  `json:"scratchpad_history"`
+	MemoryPrivacy bool `json:"-"`
+	// MemorySharing decides the rule of each new fact the bot saves on its own once MemoryPrivacy is on.
+	MemorySharing     MemorySharing `json:"-"`
+	ID                uuid.UUID     `json:"id"`
+	Name              string        `json:"name"`
+	SystemPrompt      string        `json:"system_prompt"`
+	Scratchpad        string        `json:"scratchpad"`
+	ScratchpadHistory []string      `json:"scratchpad_history"`
 	// Deprecated: persisted for compatibility; ignored by archival/memory paths.
 	ArchivalModel string `json:"archival_model"`
 	// Optional override for checkpoint scratchpad update; empty uses the agent default prompt.

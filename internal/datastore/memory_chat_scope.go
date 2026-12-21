@@ -2,6 +2,7 @@ package datastore
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -102,26 +103,28 @@ func (d *Datastore) CheckpointUserMessages(ctx context.Context, chat *models.Cha
 // CheckpointFactHashes lets extraction recognize an existing fact without
 // granting access to its text, source ID or permissions. Only the current
 // conversation is checked, including facts saved after recall ran for this turn.
-func (d *Datastore) CheckpointFactHashes(ctx context.Context, chat *models.Chat) (map[string]bool, error) {
-	// Keep ordinary Local facts on the existing merge path. Restrict the
-	// database read to protected text from this bot, even in a large chat.
-	contents, err := d.dbClient.Memory.Query().Where(
+// Facts with exactly rule stay on the merge path, so they are left out.
+func (d *Datastore) CheckpointFactHashes(ctx context.Context, chat *models.Chat, rule models.MemoryAudience) (map[string]bool, error) {
+	// Restrict the database read to protected text from this bot, even in a large chat.
+	rows, err := d.dbClient.Memory.Query().Where(
 		memory.OwnerID(chat.UserID), memory.ScopeEQ(memory.ScopeChat), memory.StatusEQ(memory.StatusActive), memory.AudienceNotNil(),
 		memory.Or(memory.PinnedPersonalityIDIsNil(), memory.PinnedPersonalityID(chat.PersonalityID)),
 		memory.HasChatWith(entchat.ID(chat.ID), entchat.HasOwnerWith(user.ID(chat.UserID)),
 			entchat.HasPersonalityWith(entpersonality.ID(chat.PersonalityID), entpersonality.MemoryPrivacy(true))),
 		func(selector *entsql.Selector) {
 			selector.Where(sqljson.ValueEQ(memory.FieldAudience, chat.PersonalityID.String(), sqljson.Path("personality_id")))
-			selector.Where(sqljson.ValueNEQ(memory.FieldAudience, string(models.MemoryVisibilityLocal), sqljson.Path("visibility")))
 		},
-	).Select(memory.FieldContent).Strings(ctx)
+	).Select(memory.FieldContent, memory.FieldAudience).All(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	hashes := make(map[string]bool, len(contents))
-	for _, content := range contents {
-		hashes[CheckpointFactHash(content)] = true
+	hashes := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		if row.Audience.Visibility == string(rule.Visibility) && slices.Equal(row.Audience.AllowedChatIDs, rule.AllowedChatIDs) {
+			continue
+		}
+		hashes[CheckpointFactHash(row.Content)] = true
 	}
 	return hashes, nil
 }

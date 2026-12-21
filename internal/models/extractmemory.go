@@ -7,6 +7,9 @@ type ExtractedMemory struct {
 	// Speaker is set only by the relay-thread extraction variant (ExtractedRelayMemory): the
 	// display name of the Discord user the memory came from. It is not part of the default schema.
 	Speaker string `json:"-"`
+	// Shareable is set only by the open-sharing variant (ExtractedShareableMemory): whether the fact is
+	// harmless enough for every conversation of the bot.
+	Shareable bool `json:"-"`
 }
 
 type ExtractedMemoryResponse struct {
@@ -40,6 +43,20 @@ func (r ExtractedRelayMemoryResponse) ToExtracted() []ExtractedMemory {
 		})
 	}
 	return out
+}
+
+// ExtractedShareableMemory is the extraction schema variant used in the owner's DMs with a bot on the open
+// memory sharing level. It adds whether each fact is harmless enough for every conversation.
+type ExtractedShareableMemory struct {
+	Content    string           `json:"content" jsonschema_description:"The content of the memory"`
+	Scope      string           `json:"scope" jsonschema_description:"The scope of the memory. e.g. 'User' or 'Chat'" jsonschema:"enum=User,enum=Chat"`
+	Confidence MemoryConfidence `json:"confidence" jsonschema_description:"How confident you are that this memory is factually correct and durable." jsonschema:"enum=low,enum=medium,enum=high"`
+	Shareable  bool             `json:"shareable" jsonschema_description:"True only when the fact is clearly harmless to mention in any of the bot's conversations, such as a taste, a hobby or a plan. False for anything about health, money, relationships, where the user lives or works, other people, or anything said in confidence, and false when unsure."`
+}
+
+// ExtractedShareableMemoryResponse is the response of the open-sharing extraction variant.
+type ExtractedShareableMemoryResponse struct {
+	Memories []ExtractedShareableMemory `json:"memories"`
 }
 
 // RetrievalPlan is the extended context depth's planning output (ADR 0x056 §4): the memory query

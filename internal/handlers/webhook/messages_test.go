@@ -327,6 +327,15 @@ type discordFixture struct {
 	chat         *models.Chat
 	keys         []string
 	imageChanges map[uuid.UUID]bool
+	sharing      *models.MemorySharing
+}
+
+func (fixture *discordFixture) DiscordMemorySharing(_ context.Context, _, _ uuid.UUID, level *models.MemorySharing) (models.MemorySharing, error) {
+	fixture.sharing = level
+	if level == nil {
+		return models.MemorySharingShared, nil
+	}
+	return *level, nil
 }
 
 func (fixture *discordFixture) SaveDiscordImagePermissions(_ context.Context, _ *models.VerifiedDiscordTurn, changes map[uuid.UUID]bool) error {
@@ -463,7 +472,25 @@ func TestSignedDiscordDispatch(t *testing.T) {
 		permissions.ImagePermissions = changes
 		require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, permissions, false))
 	}
-	for _, action := range []string{"new_personality", "new_sandbox", "prompts", "save_prompts", "list_archived", "archive_memory", "restore_memory", "delete_memory"} {
+	// Only the owner route reads or saves the sharing level, and only one of the three levels can be saved.
+	sharing := event
+	sharing.Action = "save_memory_sharing"
+	open := models.MemorySharingOpen
+	sharing.MemorySharing = &open
+	require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, sharing, false))
+	sharing.GuildID, sharing.ChannelID = 0, 33
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, sharing, false))
+	require.Equal(t, &open, fixture.sharing)
+	for _, level := range []models.MemorySharing{"", "everywhere"} {
+		sharing.MemorySharing = &level
+		require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, sharing, false))
+	}
+	sharing.MemorySharing = nil
+	require.Equal(t, 403, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, sharing, false))
+	sharing.Action = "memory_sharing"
+	require.Equal(t, 200, post(models.AllWebhookScopes, binding.ThreadID, binding.ThreadID, sharing, false))
+	require.Nil(t, fixture.sharing)
+	for _, action := range []string{"new_personality", "new_sandbox", "prompts", "save_prompts", "memory_sharing", "save_memory_sharing", "list_archived", "archive_memory", "restore_memory", "delete_memory"} {
 		event.Action = action
 		require.Equal(t, 403, post(models.AllWebhookScopes, channel, channel, event, false))
 	}

@@ -85,6 +85,7 @@ func toPersonalityModel(e *ent.Personality) *models.Personality {
 
 	m := &models.Personality{
 		MemoryPrivacy:          e.MemoryPrivacy,
+		MemorySharing:          models.MemorySharing(e.MemorySharing),
 		ID:                     e.ID,
 		Name:                   e.Name,
 		SystemPrompt:           e.SystemPrompt,
@@ -189,6 +190,10 @@ func (d *Datastore) CreatePersonality(ctx context.Context, userID uuid.UUID, per
 		SetNillableReasoningEffort(entEffort[personality.ReasoningEffort](personalityModel.ReasoningEffort)).
 		SetNillableAgentLoop(entLoop[personality.AgentLoop](personalityModel.AgentLoop)).
 		SetNillableContextDepth(entContextDepth[personality.ContextDepth](personalityModel.ContextDepth))
+	// An import from before memory sharing existed carries no level, and the column's default applies.
+	if personalityModel.MemorySharing != "" {
+		create = create.SetMemorySharing(personality.MemorySharing(personalityModel.MemorySharing))
+	}
 	if personalityModel.CoverImageID != nil {
 		create = create.SetCoverImageID(*personalityModel.CoverImageID)
 	}

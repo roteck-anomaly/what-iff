@@ -39,6 +39,10 @@ func (Personality) Fields() []ent.Field {
 		// Keep privacy enabled even after the last labelled memory is deleted.
 		// Otherwise deleting a fact could expose an old copy in a shared note.
 		field.Bool("memory_privacy").Default(false),
+		// How widely a protected bot shares the facts it saves on its own. Strict keeps each fact in the
+		// conversation it came from; shared also lets the owner's DMs recall facts learned in a server;
+		// open also lets the bot mark harmless facts from the owner's DMs for every conversation.
+		field.Enum("memory_sharing").Values("strict", "shared", "open").Default("shared"),
 		field.JSON("scratchpad_sources", &NoteSources{}).Optional().Sensitive(),
 		field.JSON("scratchpad_history", []string{}).
 			Default([]string{}).

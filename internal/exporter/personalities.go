@@ -15,6 +15,7 @@ import (
 // but we still allowlist fields explicitly so future sensitive additions are opt-in, not automatic.
 type PersonalityInput struct {
 	MemoryPrivacy   bool
+	MemorySharing   string
 	ID              uuid.UUID
 	Name            string
 	SystemPrompt    string
@@ -36,6 +37,7 @@ type PersonalityInput struct {
 // single self-contained document.
 type PersonalityFile struct {
 	MemoryPrivacy   bool      `json:"memory_privacy,omitempty"`
+	MemorySharing   string    `json:"memory_sharing,omitempty"`
 	ID              uuid.UUID `json:"whatiff_personality_id"`
 	Name            string    `json:"name"`
 	SystemPrompt    string    `json:"system_prompt"`
@@ -73,6 +75,7 @@ func WritePersonalities(tree Tree, ps []PersonalityInput) error {
 			SystemPrompt:      p.SystemPrompt,
 			Scratchpad:        p.Scratchpad,
 			MemoryPrivacy:     p.MemoryPrivacy,
+			MemorySharing:     p.MemorySharing,
 			AutoPinMemories:   p.AutoPinMemories,
 			CreatedAt:         p.CreatedAt.UTC(),
 			UpdatedAt:         p.UpdatedAt.UTC(),
