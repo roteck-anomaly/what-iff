@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -152,12 +151,10 @@ func (t *ArchiveMemoryTool) Archive(ctx context.Context, chat *models.Chat, exte
 func memoryNotArchivableHere(chat *models.Chat, external bool, mem *models.Memory) string {
 	// Both archive_memory and update_memory use this check. A grant to
 	// recall a shared fact never grants permission to rewrite or retire it.
-	// The bot's own rule for a server channel (Restricted to that channel alone) counts as this conversation's too.
 	if chat.MemoryPrivacy || mem.Audience != nil {
-		ownRule := mem.Audience != nil && (mem.Audience.Visibility == models.MemoryVisibilityLocal ||
-			(mem.Audience.Visibility == models.MemoryVisibilityRestricted && slices.Equal(mem.Audience.AllowedChatIDs, []uuid.UUID{chat.ID})))
-		if !chat.MemoryPrivacy || !ownRule || memoryScopeOf(mem) != MemoryScopeChat || !memoryReadableBy(chat, mem) {
-			return "only memories kept to this conversation can be changed here"
+		if !chat.MemoryPrivacy || mem.Audience == nil || mem.Audience.Visibility != models.MemoryVisibilityLocal ||
+			memoryScopeOf(mem) != MemoryScopeChat || !memoryReadableBy(chat, mem) {
+			return "only local memories from this conversation can be changed here"
 		}
 	}
 	if external && !mem.Provenance.IsExternal() {

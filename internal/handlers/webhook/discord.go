@@ -344,7 +344,8 @@ func (h *Handler) Discord(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if request.Action == "new_personality" {
-			personality := models.Personality{Name: name, SystemPrompt: strings.TrimSpace(request.SetupPrompt), MemoryPrivacy: true}
+			// A bot made for the bridge starts on shared: facts from its server channels can also come up in the owner's DMs.
+			personality := models.Personality{Name: name, SystemPrompt: strings.TrimSpace(request.SetupPrompt), MemoryPrivacy: true, MemorySharing: models.MemorySharingShared}
 			if request.SetupPersonalityID != uuid.Nil || models.NormalizeAndValidatePersonality(&personality) != nil {
 				deny()
 				return

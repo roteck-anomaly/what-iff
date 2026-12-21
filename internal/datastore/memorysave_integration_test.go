@@ -176,6 +176,13 @@ func TestMemorySharingLevels(t *testing.T) {
 	}
 	require.NotNil(t, private)
 	require.Equal(t, "", save(ownerID, models.MemorySharingOpen, map[string]string{"visibility": "public", "content": private.Content, "memory_id": "memory:" + private.ID.String()}))
+	// Saving the same fact again as new cannot widen it either, nor can a fact recalled from a server be saved again as public.
+	require.Equal(t, "", save(ownerID, models.MemorySharingOpen, map[string]string{"visibility": "public", "content": "Has a doctor's visit  Friday."}))
+	turn := &models.VerifiedDiscordTurn{UserID: userID, PersonalityID: personalityID, ChatID: ownerID, EventID: uuid.New(), OwnerDM: true, PairedChats: paired, SharedFacts: []string{"Shared server fact"}}
+	chat := &models.Chat{ID: ownerID, UserID: userID, PersonalityID: personalityID, ContextScope: models.ContextScopeSandbox, DiscordTurn: turn, MemoryPrivacy: true, MemorySharing: models.MemorySharingOpen}
+	output, err := tool.CreateMemoryTool(t.Context(), chat, []byte(`{"visibility":"public","content":"Shared server fact"}`))
+	require.NoError(t, err)
+	require.Contains(t, output, "Only the owner can share it more widely")
 	require.Equal(t, []string{"Likes chess"}, recallable(otherChannelID))
 }
 

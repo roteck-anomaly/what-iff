@@ -146,11 +146,12 @@ Run `make reflow-package-summaries` to fix a file mechanically; CI enforces it w
   The request excludes assistant replies, previous notes, tools, saved recall and the provider response chain.
   New facts receive Chat scope and the rule the personality's `memory_sharing` level gives this place (`Chat.NewFactAudience`), even when the model asks for User scope.
   Strict keeps every new fact Local; shared and open make a fact from a paired server channel Restricted to that channel, which the owner's DMs can also recall.
+  Existing personalities default to strict, and a bot the Discord bridge creates with `new_personality` starts on shared.
   A fact from the owner's DMs, or from a conversation whose place the turn cannot prove, stays Local.
   On open in the verified owner DM, the extraction schema adds a `shareable` flag, and a fact the memory model marks harmless is saved Public.
   Facts with different rules never merge: each rule's new facts are grouped only with this chat's verified facts that have exactly that rule.
   The checkpoint compares both candidate text and proposed merged wording against hashes of active facts with any other rule in the originating chat to prevent a copy under a different rule.
-  Facts the owner widened or narrowed keep their own grants and never participate in automatic folds or links.
+  A fact whose rule differs from the batch's keeps its own grants and never participates in automatic folds or links; one whose rule equals the batch's can be folded or reworded, but never widened.
   The datastore rechecks the existing members before writing and returns the committed IDs for note verification.
   When an account has a protected personality, the owner can still inspect merge history but bots cannot search its unverified historical text.
   Existing messages remain in the database.

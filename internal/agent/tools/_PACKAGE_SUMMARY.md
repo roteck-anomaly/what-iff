@@ -97,9 +97,10 @@ Provider-neutral function tool catalog plus concrete tool implementations, JSON 
   `RecallResultCanReplay` excludes mixed memory results, summaries and distilled answers from historical tool output, where the individual permissions cannot be checked.
   Protected summaries also require every source to pass the destination check.
   The scratchpad tool refuses free-form appends for a personality using memory privacy.
-  The archive and update tools can only change this bot's own chat facts kept to this conversation (Local, or Restricted to this chat alone) when privacy is enabled.
+  The archive and update tools can only change this bot's own local chat facts when privacy is enabled.
   `create_memory` without a visibility gives a protected chat's fact the rule of its sharing level for this place.
-  On the open level, the owner-DM schema also lets the bot save a new fact as public when it judges the fact harmless; widening an existing fact still needs the owner's request.
+  On the open level, the owner-DM schema also lets the bot save a new fact as public when it judges the fact harmless.
+  Such a save is refused when its wording matches a fact this DM keeps narrower or a fact recalled from another place, so widening an existing fact still needs the owner's request.
   Lifecycle searches mark the request as agent-facing so the datastore can withhold unverified audit text.
   The audience can only narrow access after the existing ownership, retrieval and sandbox checks.
   The origin lookup for a shared fact outside its source chat returns the fact without the surrounding messages.

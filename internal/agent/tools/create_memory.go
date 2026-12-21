@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+	"github.com/theimaginaryfoundation/what-iff/internal/datastore"
 	"github.com/theimaginaryfoundation/what-iff/internal/memorysave"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
 	"go.uber.org/zap"
@@ -158,8 +159,21 @@ func (t *VectorStoreMemoryTool) CreateMemoryToolAs(ctx context.Context, chat *mo
 			audience.AllowedChatIDs = turn.MemoryChannels
 		case models.MemoryVisibilityPublic:
 			// On open the bot may also judge a new fact harmless enough for every conversation. Widening an
-			// existing fact still needs the owner's own request.
-			judged := chat.MemorySharing == models.MemorySharingOpen && memoryArgs.MemoryID == ""
+			// existing fact still needs the owner's own request, so a judged fact may not repeat the wording of
+			// a fact recalled from another place or of one this DM already keeps narrower.
+			judged := chat.MemoryPrivacy && chat.MemorySharing == models.MemorySharingOpen && memoryArgs.MemoryID == "" && !turn.MemoryPublic
+			if judged {
+				keptNarrower, err := t.ds.CheckpointFactHashes(ctx, chat, models.MemoryAudience{Visibility: models.MemoryVisibilityPublic})
+				if err != nil {
+					return marshalToolResult(createMemoryToolResult{Error: "Could not check existing memories. No change made."}, "create_memory")
+				}
+				for _, fact := range turn.SharedFacts {
+					keptNarrower[datastore.CheckpointFactHash(fact)] = true
+				}
+				if keptNarrower[datastore.CheckpointFactHash(trimmedContent)] {
+					return marshalToolResult(createMemoryToolResult{Error: "This fact is already saved or came from another conversation. Only the owner can share it more widely. No change made."}, "create_memory")
+				}
+			}
 			if (!turn.MemoryPublic && !judged) || len(turn.MemoryChannels) != 0 {
 				return marshalToolResult(createMemoryToolResult{Error: "Public recall requires an explicit request to remember everywhere. No change made."}, "create_memory")
 			}

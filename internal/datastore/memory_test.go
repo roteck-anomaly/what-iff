@@ -1008,7 +1008,7 @@ func createMemoryImportTestSchema(t *testing.T, db *sql.DB) {
 			system_prompt text NOT NULL,
 			scratchpad text NOT NULL DEFAULT '',
 			memory_privacy bool NOT NULL DEFAULT false,
-			memory_sharing text NOT NULL DEFAULT 'shared',
+			memory_sharing text NOT NULL DEFAULT 'strict',
 			scratchpad_sources json,
 			scratchpad_history json NOT NULL DEFAULT '[]',
 			archival_model text NOT NULL DEFAULT '',
