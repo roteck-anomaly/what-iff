@@ -156,6 +156,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: >-
+            The deployment's own sign-up checks refused the account. The code is the deployment's
+            (`signup_...`) and the message says what to do; a deployment without checks never sends it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '409':
           description: Username or email already exists
           content:
@@ -3260,8 +3268,8 @@ paths:
     post:
       summary: Start onboarding over
       description: >-
-        Puts an account that finished onboarding (chose a starter, or skipped) back to pending, so
-        it can pick a starter again: after deleting every personality, or from the personalities
+        Puts an account that finished onboarding (chose a starter, or skipped), or was never offered
+        it (made before the deployment had onboarding), to pending, so it can pick a starter: after deleting every personality, or from the personalities
         page's "add" card. An account that already has personalities keeps them and its default
         personality; the new starter is added beside them. Refused while a choice is still
         installing. `can_restart` on the account's onboarding says whether this deployment and
@@ -3658,6 +3666,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: The schedule runs more often than the account's plan allows (`job_interval_not_in_plan`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Chat not found
           content:
@@ -3685,6 +3699,12 @@ paths:
                 $ref: '#/components/schemas/AgentJobSchedulePreview'
         '400':
           description: Invalid schedule input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The schedule runs more often than the account's plan allows (`job_interval_not_in_plan`)
           content:
             application/json:
               schema:
@@ -3778,6 +3798,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The schedule runs more often than the account's plan allows (`job_interval_not_in_plan`)
           content:
             application/json:
               schema:
@@ -7543,6 +7569,121 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /chat/{id}/fork:
+    post:
+      summary: Branch a chat ("What if…")
+      description: >-
+        Creates a new thread that shares this thread's history up to `message_id` and then diverges
+        (ADR 0x063). Checkpoints split a thread into segments; the branch copies, word for word, the
+        live messages from the start of the segment before the one it branches in, and starts from the
+        summary of everything older (`context_from: checkpoint`). For example, with checkpoints after
+        messages 5 and 25, branching at 30 copies 6-30 on the summary of 0-5. With fewer than two
+        checkpoints before the branch point it copies from the start of the thread with no summary
+        (`thread_start`). Copies thread settings (model, personality, mood, tools, tags, MCP servers,
+        context depth, reasoning effort, agent loop, voice autoplay), each copied message's text,
+        generation metadata and tool calls, and the thread memories from before the branch point.
+        Superseded messages are never copied, and neither are attachments, context snapshots or
+        bookmarks. The parent is not modified. Sandboxed threads, and threads whose earlier history was
+        imported or summarized before checkpoints were recorded (until they have two recorded
+        checkpoints before the branch point), can't be branched (409).
+      tags: [Chat Management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Parent chat ID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForkChatRequest'
+      responses:
+        '201':
+          description: Branch created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForkChatResponse'
+        '400':
+          description: Invalid chat ID, message ID, or name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Chat not found, or the message is not in this chat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: >-
+            The thread can't be branched: it is sandboxed, or its history before the branch point was
+            imported or summarized before checkpoints were recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: Failed to create the branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /chat/{id}/lineage:
+    get:
+      summary: Get a chat's branch lineage
+      description: >-
+        Returns where this thread was branched from (`parent`, null for original threads; `deleted`
+        when the parent no longer exists; `earlier_messages_summarized` when the branch left out the
+        parent's earliest messages) and the branches taken directly off it (newest first), so the UI can
+        show a "branched from" banner and per-message branch markers.
+      tags: [Chat Management]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Chat ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lineage for the chat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatLineage'
+        '400':
+          description: Invalid chat ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Chat not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
   /chat/{id}/export:
     get:
       summary: Export chat
@@ -8105,6 +8246,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: The model is not on the account's plan (`model_not_in_plan`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: Chat not found
           content:
@@ -8112,7 +8259,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '429':
-          description: Monthly free-tier message quota exceeded (upgrade required)
+          description: Out of credits (`quota_exceeded`)
           content:
             application/json:
               schema:
@@ -8373,6 +8520,12 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The model is not on the account's plan (`model_not_in_plan`)
           content:
             application/json:
               schema:
@@ -12328,8 +12481,8 @@ components:
         can_restart:
           type: boolean
           description: >-
-            True when onboarding is over (chosen or skipped) and the deployment still has a
-            catalogue, so the account may start over (POST /onboarding/restart).
+            True when onboarding is over (chosen or skipped) or was never offered, and the deployment
+            has a catalogue, so the account may open the starter chooser (POST /onboarding/restart).
     OnboardingChoice:
       type: object
       required: [personality_id, name]
@@ -12993,6 +13146,12 @@ components:
           description: >-
             The model's billing grade, lowest to highest. Present only where the
             deployment bills by tier; omitted where tiers have no effect.
+        locked:
+          type: boolean
+          description: >-
+            The account's plan does not include this model (ADR 0x062); a message that uses it is
+            refused with `model_not_in_plan`. Absent when the model can be used, and always absent on
+            a deployment without plans.
         deleted:
           type: boolean
           description: Whether the model is soft deleted
@@ -13249,6 +13408,9 @@ components:
         last_error:
           type: string
           nullable: true
+          description: >-
+            Why the last run failed. On an active job, text starting with `Paused: ` or `Slowed: ` is
+            instead why scheduled runs are being skipped (ADR 0x062); it clears when a run works.
         run_count:
           type: integer
           minimum: 0
@@ -13582,6 +13744,16 @@ components:
             (the owner can enable any of these afterwards), and it is never given the owner's name or
             auto-selected moods. Chosen at creation: a thread can leave the sandbox (`account`) but never
             enter one later.
+        forked_from_chat_id:
+          type: string
+          format: uuid
+          description: >-
+            Set on "What if…" branches: the thread this chat was branched from. The parent may since
+            have been deleted (see `GET /chat/{id}/lineage`).
+        forked_from_message_id:
+          type: string
+          format: uuid
+          description: Set on branches — the message in the parent thread where this branch diverged.
         created_at:
           type: string
           format: date-time
@@ -13599,6 +13771,113 @@ components:
         context_scope: account
         created_at: "2024-01-01T00:00:00Z"
         updated_at: "2024-01-01T00:00:00Z"
+
+    ForkChatRequest:
+      type: object
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          description: Branch point — a message in the parent thread.
+        include_message:
+          type: boolean
+          default: true
+          description: >-
+            Keep the branch-point message in the branch (continue after it). False ends the branch just
+            before it, for re-asking a user turn differently.
+        name:
+          type: string
+          maxLength: 200
+          description: 'Optional branch name; defaults to "What if: <parent name>".'
+      required:
+        - message_id
+
+    ForkChatResponse:
+      type: object
+      properties:
+        chat:
+          $ref: '#/components/schemas/Chat'
+        copied_messages:
+          type: integer
+          description: How many parent messages the branch starts with.
+        copied_memories:
+          type: integer
+          description: >-
+            How many of the parent's thread memories the branch got its own copies of (the live ones
+            from before the branch point).
+        context_from:
+          type: string
+          enum: [checkpoint, thread_start]
+          description: >-
+            Where the branch's context comes from. `checkpoint`: older turns are in the branch's summary
+            and were not copied, so a client can say so. `thread_start`: every message from the start of
+            the thread was copied and there is no summary.
+        copied_from_message_id:
+          type: string
+          format: uuid
+          description: The parent message the copy starts at. Absent when nothing was copied.
+      required:
+        - chat
+        - copied_messages
+        - copied_memories
+        - context_from
+
+    ChatBranchSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        forked_from_message_id:
+          type: string
+          format: uuid
+        last_message_time:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - created_at
+
+    ChatLineage:
+      type: object
+      properties:
+        parent:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            message_id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              description: Empty when the parent was deleted.
+            deleted:
+              type: boolean
+            earlier_messages_summarized:
+              type: boolean
+              description: >-
+                True when this branch did not copy the parent's earliest messages: they reach it only
+                through its summary. False when the parent was deleted.
+          required:
+            - id
+            - deleted
+            - earlier_messages_summarized
+        branches:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatBranchSummary'
+      required:
+        - parent
+        - branches
 
     ChatContext:
       type: object
@@ -18527,14 +18806,13 @@ components:
           items:
             $ref: '#/components/schemas/PlanConfig'
           description: Configured subscription tiers (Stripe price IDs and credit allotments)
-        trial_period_days:
-          type: integer
-          format: int64
-          description: Trial period in days
+        free_tier_enabled:
+          type: boolean
+          description: New accounts start on the plan marked `free` in `plans`.
         free_trial_credits:
           type: integer
           format: int64
-          description: One-time free-trial credit allowance granted to new users (0 = no trial)
+          description: One-time credits granted to new users when there is no free plan (0 = none)
       required:
         - publishable_key
 
@@ -18558,6 +18836,9 @@ components:
         legacy:
           type: boolean
           description: When true, tier is hidden from new subscribers unless they are already on it
+        free:
+          type: boolean
+          description: When true, the plan costs nothing and is never bought
         amount:
           type: integer
           format: int64
@@ -18755,6 +19036,8 @@ components:
         # Specific — stable contracts, safe to branch on.
         - message_too_long
         - quota_exceeded
+        - model_not_in_plan
+        - job_interval_not_in_plan
         - system_prompt_too_long
         - buzz_terms_required
         - provider_not_configured

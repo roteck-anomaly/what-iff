@@ -243,6 +243,15 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                /** @description The deployment's own sign-up checks refused the account. The code is the deployment's (`signup_...`) and the message says what to do; a deployment without checks never sends it. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description Username or email already exists */
                 409: {
                     headers: {
@@ -5641,7 +5650,7 @@ export interface paths {
         put?: never;
         /**
          * Start onboarding over
-         * @description Puts an account that finished onboarding (chose a starter, or skipped) back to pending, so it can pick a starter again: after deleting every personality, or from the personalities page's "add" card. An account that already has personalities keeps them and its default personality; the new starter is added beside them. Refused while a choice is still installing. `can_restart` on the account's onboarding says whether this deployment and account allow it.
+         * @description Puts an account that finished onboarding (chose a starter, or skipped), or was never offered it (made before the deployment had onboarding), to pending, so it can pick a starter: after deleting every personality, or from the personalities page's "add" card. An account that already has personalities keeps them and its default personality; the new starter is added beside them. Refused while a choice is still installing. `can_restart` on the account's onboarding says whether this deployment and account allow it.
          */
         post: {
             parameters: {
@@ -6193,6 +6202,15 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                /** @description The schedule runs more often than the account's plan allows (`job_interval_not_in_plan`) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description Chat not found */
                 404: {
                     headers: {
@@ -6256,6 +6274,15 @@ export interface paths {
                 };
                 /** @description Unauthorized */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The schedule runs more often than the account's plan allows (`job_interval_not_in_plan`) */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -6372,6 +6399,15 @@ export interface paths {
                 };
                 /** @description Unauthorized */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The schedule runs more often than the account's plan allows (`job_interval_not_in_plan`) */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -11629,6 +11665,166 @@ export interface paths {
         };
         trace?: never;
     };
+    "/chat/{id}/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Branch a chat ("What if…")
+         * @description Creates a new thread that shares this thread's history up to `message_id` and then diverges (ADR 0x063). Checkpoints split a thread into segments; the branch copies, word for word, the live messages from the start of the segment before the one it branches in, and starts from the summary of everything older (`context_from: checkpoint`). For example, with checkpoints after messages 5 and 25, branching at 30 copies 6-30 on the summary of 0-5. With fewer than two checkpoints before the branch point it copies from the start of the thread with no summary (`thread_start`). Copies thread settings (model, personality, mood, tools, tags, MCP servers, context depth, reasoning effort, agent loop, voice autoplay), each copied message's text, generation metadata and tool calls, and the thread memories from before the branch point. Superseded messages are never copied, and neither are attachments, context snapshots or bookmarks. The parent is not modified. Sandboxed threads, and threads whose earlier history was imported or summarized before checkpoints were recorded (until they have two recorded checkpoints before the branch point), can't be branched (409).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Parent chat ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ForkChatRequest"];
+                };
+            };
+            responses: {
+                /** @description Branch created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ForkChatResponse"];
+                    };
+                };
+                /** @description Invalid chat ID, message ID, or name */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Chat not found, or the message is not in this chat */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The thread can't be branched: it is sandboxed, or its history before the branch point was imported or summarized before checkpoints were recorded */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Failed to create the branch */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/{id}/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a chat's branch lineage
+         * @description Returns where this thread was branched from (`parent`, null for original threads; `deleted` when the parent no longer exists; `earlier_messages_summarized` when the branch left out the parent's earliest messages) and the branches taken directly off it (newest first), so the UI can show a "branched from" banner and per-message branch markers.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Chat ID */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Lineage for the chat */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChatLineage"];
+                    };
+                };
+                /** @description Invalid chat ID */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Chat not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/{id}/export": {
         parameters: {
             query?: never;
@@ -12411,6 +12607,15 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                /** @description The model is not on the account's plan (`model_not_in_plan`) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description Chat not found */
                 404: {
                     headers: {
@@ -12420,7 +12625,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description Monthly free-tier message quota exceeded (upgrade required) */
+                /** @description Out of credits (`quota_exceeded`) */
                 429: {
                     headers: {
                         [name: string]: unknown;
@@ -12811,6 +13016,15 @@ export interface paths {
                 };
                 /** @description Unauthorized */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The model is not on the account's plan (`model_not_in_plan`) */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -18108,7 +18322,7 @@ export interface components {
             catalogue?: components["schemas"]["OnboardingCatalogue"];
             /** @description The chosen starter's chips; absent means the app's generic set. */
             starters?: components["schemas"]["OnboardingStarter"][];
-            /** @description True when onboarding is over (chosen or skipped) and the deployment still has a catalogue, so the account may start over (POST /onboarding/restart). */
+            /** @description True when onboarding is over (chosen or skipped) or was never offered, and the deployment has a catalogue, so the account may open the starter chooser (POST /onboarding/restart). */
             can_restart?: boolean;
         };
         OnboardingChoice: {
@@ -18636,6 +18850,8 @@ export interface components {
              * @enum {string}
              */
             subscription_tier?: "low" | "medium" | "high" | "ultra";
+            /** @description The account's plan does not include this model (ADR 0x062); a message that uses it is refused with `model_not_in_plan`. Absent when the model can be used, and always absent on a deployment without plans. */
+            locked?: boolean;
             /** @description Whether the model is soft deleted */
             deleted: boolean;
             /** @description Whether this is the application-wide default model (at most one active model) */
@@ -18795,6 +19011,7 @@ export interface components {
             next_run_at?: string | null;
             /** Format: date-time */
             last_run_at?: string | null;
+            /** @description Why the last run failed. On an active job, text starting with `Paused: ` or `Slowed: ` is instead why scheduled runs are being skipped (ADR 0x062); it clears when a run works. */
             last_error?: string | null;
             /** @description Every run this job has made, whatever its schedule. */
             run_count?: number;
@@ -18965,10 +19182,76 @@ export interface components {
              * @enum {string}
              */
             context_scope?: "account" | "sandbox";
+            /**
+             * Format: uuid
+             * @description Set on "What if…" branches: the thread this chat was branched from. The parent may since have been deleted (see `GET /chat/{id}/lineage`).
+             */
+            forked_from_chat_id?: string;
+            /**
+             * Format: uuid
+             * @description Set on branches — the message in the parent thread where this branch diverged.
+             */
+            forked_from_message_id?: string;
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
+        };
+        ForkChatRequest: {
+            /**
+             * Format: uuid
+             * @description Branch point — a message in the parent thread.
+             */
+            message_id: string;
+            /**
+             * @description Keep the branch-point message in the branch (continue after it). False ends the branch just before it, for re-asking a user turn differently.
+             * @default true
+             */
+            include_message: boolean;
+            /** @description Optional branch name; defaults to "What if: <parent name>". */
+            name?: string;
+        };
+        ForkChatResponse: {
+            chat: components["schemas"]["Chat"];
+            /** @description How many parent messages the branch starts with. */
+            copied_messages: number;
+            /** @description How many of the parent's thread memories the branch got its own copies of (the live ones from before the branch point). */
+            copied_memories: number;
+            /**
+             * @description Where the branch's context comes from. `checkpoint`: older turns are in the branch's summary and were not copied, so a client can say so. `thread_start`: every message from the start of the thread was copied and there is no summary.
+             * @enum {string}
+             */
+            context_from: "checkpoint" | "thread_start";
+            /**
+             * Format: uuid
+             * @description The parent message the copy starts at. Absent when nothing was copied.
+             */
+            copied_from_message_id?: string;
+        };
+        ChatBranchSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            forked_from_message_id?: string;
+            /** Format: date-time */
+            last_message_time?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ChatLineage: {
+            parent: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                message_id?: string;
+                /** @description Empty when the parent was deleted. */
+                name?: string;
+                deleted: boolean;
+                /** @description True when this branch did not copy the parent's earliest messages: they reach it only through its summary. False when the parent was deleted. */
+                earlier_messages_summarized: boolean;
+            } | null;
+            branches: components["schemas"]["ChatBranchSummary"][];
         };
         ChatContext: {
             /** Format: uuid */
@@ -21779,14 +22062,11 @@ export interface components {
             publishable_key: string;
             /** @description Configured subscription tiers (Stripe price IDs and credit allotments) */
             plans?: components["schemas"]["PlanConfig"][];
+            /** @description New accounts start on the plan marked `free` in `plans`. */
+            free_tier_enabled?: boolean;
             /**
              * Format: int64
-             * @description Trial period in days
-             */
-            trial_period_days?: number;
-            /**
-             * Format: int64
-             * @description One-time free-trial credit allowance granted to new users (0 = no trial)
+             * @description One-time credits granted to new users when there is no free plan (0 = none)
              */
             free_trial_credits?: number;
         };
@@ -21802,6 +22082,8 @@ export interface components {
             rank: number;
             /** @description When true, tier is hidden from new subscribers unless they are already on it */
             legacy?: boolean;
+            /** @description When true, the plan costs nothing and is never bought */
+            free?: boolean;
             /**
              * Format: int64
              * @description Price amount in cents (from Stripe)
@@ -21932,7 +22214,7 @@ export interface components {
          *       on a generic code — use the HTTP status instead.
          * @enum {string}
          */
-        ErrorCode: "bad_request" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "conflict" | "payload_too_large" | "unprocessable_entity" | "too_many_requests" | "internal_error" | "bad_gateway" | "service_unavailable" | "gateway_timeout" | "client_error" | "server_error" | "message_too_long" | "quota_exceeded" | "system_prompt_too_long" | "buzz_terms_required" | "provider_not_configured" | "utility_model_not_set" | "utility_role_off" | "utility_model_unavailable" | "model_wrong_kind" | "audio_format_unsupported" | "clip_too_long" | "voice_unavailable" | "reauthentication_required" | "account_pending_deletion" | "account_deletion_code_invalid" | "account_deletion_not_self_service" | "provider_unreachable" | "provider_key_rejected" | "provider_incompatible" | "provider_unavailable" | "custom_address_not_allowed" | "provider_connection_exists" | "job_run_limit_reached" | "job_already_running" | "default_model_in_use" | "connection_name_taken" | "model_name_taken" | "no_model_selected" | "content_blocked" | "moderation_unavailable" | "mcp_oauth_not_required" | "mcp_oauth_client_id_required" | "mcp_oauth_discovery_failed";
+        ErrorCode: "bad_request" | "unauthorized" | "forbidden" | "not_found" | "method_not_allowed" | "conflict" | "payload_too_large" | "unprocessable_entity" | "too_many_requests" | "internal_error" | "bad_gateway" | "service_unavailable" | "gateway_timeout" | "client_error" | "server_error" | "message_too_long" | "quota_exceeded" | "model_not_in_plan" | "job_interval_not_in_plan" | "system_prompt_too_long" | "buzz_terms_required" | "provider_not_configured" | "utility_model_not_set" | "utility_role_off" | "utility_model_unavailable" | "model_wrong_kind" | "audio_format_unsupported" | "clip_too_long" | "voice_unavailable" | "reauthentication_required" | "account_pending_deletion" | "account_deletion_code_invalid" | "account_deletion_not_self_service" | "provider_unreachable" | "provider_key_rejected" | "provider_incompatible" | "provider_unavailable" | "custom_address_not_allowed" | "provider_connection_exists" | "job_run_limit_reached" | "job_already_running" | "default_model_in_use" | "connection_name_taken" | "model_name_taken" | "no_model_selected" | "content_blocked" | "moderation_unavailable" | "mcp_oauth_not_required" | "mcp_oauth_client_id_required" | "mcp_oauth_discovery_failed";
         /** @description `details` of a `content_blocked` error (ADR 0x055): what the deployment's content moderation refused. A deployment that counts no strikes sends 0 for `strikes` and `strike_limit`. */
         ContentBlockedDetails: {
             /**
