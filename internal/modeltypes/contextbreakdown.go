@@ -49,6 +49,16 @@ type DiscordCharacterChange struct {
 	Fields map[string]json.RawMessage `json:"fields"`
 	Reason string                     `json:"reason"`
 	Note   string                     `json:"note"`
+	// PromptEdits build the change into the bot's own instructions, which are the only personality
+	// text the model gets. The bridge makes them in order and keeps them so the owner can undo both.
+	PromptEdits []DiscordPromptEdit `json:"prompt_edits"`
+}
+
+// DiscordPromptEdit is one exact edit to the bot's instructions: the text Find, which appears exactly
+// once, becomes Replace. Adding a sentence replaces a nearby sentence with itself plus the new one.
+type DiscordPromptEdit struct {
+	Find    string `json:"find"`
+	Replace string `json:"replace"`
 }
 
 // ContextBreakdown is a snapshot of the model context assembled for one assistant turn:

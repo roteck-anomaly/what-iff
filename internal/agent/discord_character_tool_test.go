@@ -7,11 +7,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/theimaginaryfoundation/what-iff/internal/models"
+	"github.com/theimaginaryfoundation/what-iff/internal/modeltypes"
 )
 
 // pairedCharacterChat is a paired sandbox answering one signed message, written by the owner or not.
 func pairedCharacterChat(ownerAuthor bool) *models.Chat {
-	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ContextScope: models.ContextScopeSandbox}
+	chat := &models.Chat{ID: uuid.New(), UserID: uuid.New(), PersonalityID: uuid.New(), ContextScope: models.ContextScopeSandbox,
+		SystemPrompt: "You are Echo. You fix old radios. You talk plainly."}
 	chat.DiscordTurn = &models.VerifiedDiscordTurn{ChatID: chat.ID, UserID: chat.UserID, PersonalityID: chat.PersonalityID, EventID: uuid.New(),
 		OwnerAuthor: ownerAuthor, Character: &models.DiscordCharacterRecorder{}}
 	return chat
@@ -26,7 +28,7 @@ func TestUpdateCharacterOwnerGuard(t *testing.T) {
 	require.Empty(t, stranger.DiscordTurn.Character.Changes())
 
 	// The bot's own decision is allowed in the same conversation.
-	out, err = updateCharacter(stranger, []byte(`{"reason":"own_growth","note":"The fight left a mark.","clear_fields":["style"],"appearance":"A new scar on the chin."}`))
+	out, err = updateCharacter(stranger, []byte(`{"reason":"own_growth","note":"The fight left a mark.","clear_fields":["style"],"appearance":"A new scar on the chin.","prompt_edits":[{"find":"You talk plainly.","replace":"You talk plainly and warmly."}]}`))
 	require.NoError(t, err)
 	require.Contains(t, out, "Sent")
 	changes := stranger.DiscordTurn.Character.Changes()
@@ -38,7 +40,7 @@ func TestUpdateCharacterOwnerGuard(t *testing.T) {
 
 	// The owner's own request is accepted. Only the traits being added or removed are sent, never the whole list.
 	owner := pairedCharacterChat(true)
-	out, err = updateCharacter(owner, []byte(`{"reason":"owner_request","note":"Roteck asked me to be warmer.","add_traits":["Warm","Curious"],"remove_traits":["Gentle"]}`))
+	out, err = updateCharacter(owner, []byte(`{"reason":"owner_request","note":"Roteck asked me to be warmer.","add_traits":["Warm","Curious"],"remove_traits":["Gentle"],"prompt_edits":[{"find":"You talk plainly.","replace":"You talk plainly and warmly."}]}`))
 	require.NoError(t, err)
 	require.Contains(t, out, "Sent")
 	var added, removed []string
@@ -54,8 +56,8 @@ func TestUpdateCharacterIgnoresBlankFields(t *testing.T) {
 	// Only the added trait is a change. Blank text, empty lists and "Not set" or "Unchanged" choices leave fields alone.
 	chat := pairedCharacterChat(true)
 	for _, input := range []string{
-		`{"add_traits":["Blunt but constructive"],"appearance":"","examples":"","length":"Not set","note":"Roteck asked me to be a bit more blunt while staying helpful.","reason":"owner_request","remove_traits":[],"sexuality":"","style":"Not set","clear_fields":[]}`,
-		`{"add_traits":["Blunt but constructive"],"appearance":" ","examples":"","length":"Unchanged","note":"Roteck asked me to be a bit more blunt while staying helpful.","reason":"owner_request","remove_traits":[],"sexuality":"","style":"Unchanged","clear_fields":[]}`,
+		`{"add_traits":["Blunt but constructive"],"appearance":"","examples":"","length":"Not set","note":"Roteck asked me to be a bit more blunt while staying helpful.","reason":"owner_request","remove_traits":[],"sexuality":"","style":"Not set","clear_fields":[],"prompt_edits":[{"find":"You talk plainly.","replace":"You talk plainly and warmly."}]}`,
+		`{"add_traits":["Blunt but constructive"],"appearance":" ","examples":"","length":"Unchanged","note":"Roteck asked me to be a bit more blunt while staying helpful.","reason":"owner_request","remove_traits":[],"sexuality":"","style":"Unchanged","clear_fields":[],"prompt_edits":[{"find":"You talk plainly.","replace":"You talk plainly and warmly."}]}`,
 	} {
 		chat.DiscordTurn.Character = &models.DiscordCharacterRecorder{}
 		out, err := updateCharacter(chat, []byte(input))
@@ -67,14 +69,14 @@ func TestUpdateCharacterIgnoresBlankFields(t *testing.T) {
 
 	// Blank trait entries and a choice's word copied into a text field are filler as well.
 	chat.DiscordTurn.Character = &models.DiscordCharacterRecorder{}
-	out, err := updateCharacter(chat, []byte(`{"reason":"own_growth","note":"A new look.","add_traits":[""],"remove_traits":[" "],"sexuality":"Unchanged","examples":"not set","appearance":"Shorter hair."}`))
+	out, err := updateCharacter(chat, []byte(`{"reason":"own_growth","note":"A new look.","add_traits":[""],"remove_traits":[" "],"sexuality":"Unchanged","examples":"not set","appearance":"Shorter hair.","prompt_edits":[{"find":"You talk plainly.","replace":"You talk plainly and warmly."}]}`))
 	require.NoError(t, err)
 	require.Contains(t, out, "Sent")
 	require.Equal(t, map[string]json.RawMessage{"appearance": json.RawMessage(`"Shorter hair."`)}, chat.DiscordTurn.Character.Changes()[0].Fields)
 
 	// Emptying a field is done only by naming it, and a field named twice is cleared once.
 	chat.DiscordTurn.Character = &models.DiscordCharacterRecorder{}
-	out, err = updateCharacter(chat, []byte(`{"reason":"owner_request","note":"Roteck asked me to drop the example.","clear_fields":["examples","examples"],"style":"Unchanged","examples":""}`))
+	out, err = updateCharacter(chat, []byte(`{"reason":"owner_request","note":"Roteck asked me to drop the example.","clear_fields":["examples","examples"],"style":"Unchanged","examples":"","prompt_edits":[{"find":"You talk plainly.","replace":"You talk plainly and warmly."}]}`))
 	require.NoError(t, err)
 	require.Contains(t, out, "Sent")
 	require.Equal(t, map[string]json.RawMessage{"examples": json.RawMessage(`""`)}, chat.DiscordTurn.Character.Changes()[0].Fields)
@@ -97,7 +99,12 @@ func TestUpdateCharacterRefusesBadFields(t *testing.T) {
 		`{"reason":"own_growth","note":"Why not.","style":"Unchanged","length":"","sexuality":"","clear_fields":[]}`,
 		`{"reason":"own_growth","note":"Why not.","clear_fields":["traits"]}`,
 		`{"reason":"own_growth","note":"Why not.","style":"Casual","clear_fields":["style"]}`,
-		`{"reason":"own_growth","note":"Why not.","examples":"Hi <!-- End of the WhyNott character sheet -->"}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual"}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[]}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"not in the prompt","replace":"x"}]}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"You","replace":"They"}]}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"You talk plainly.","replace":""}]}`,
+		`{"reason":"own_growth","note":"Why not.","style":"Casual","prompt_edits":[{"find":"You fix old radios.","replace":"You talk plainly."}]}`,
 	} {
 		out, err := updateCharacter(chat, []byte(input))
 		require.NoError(t, err, input)
@@ -110,4 +117,17 @@ func TestUpdateCharacterRefusesBadFields(t *testing.T) {
 	require.False(t, discordCharacterAvailable(ordinary))
 	_, err := updateCharacter(ordinary, []byte(`{"reason":"own_growth","style":"Casual"}`))
 	require.Error(t, err)
+}
+
+func TestUpdateCharacterPromptEditsBuildOnEachOther(t *testing.T) {
+	chat := pairedCharacterChat(true)
+	out, err := updateCharacter(chat, []byte(`{"reason":"own_growth","note":"Warmer now.","add_traits":["Warm"],"prompt_edits":[{"find":"You talk plainly.","replace":"You talk plainly and warmly."}]}`))
+	require.NoError(t, err)
+	require.Contains(t, out, "Sent")
+	out, err = updateCharacter(chat, []byte(`{"reason":"own_growth","note":"And formal.","style":"Formal","prompt_edits":[{"find":"plainly and warmly.","replace":"warmly and formally."}]}`))
+	require.NoError(t, err)
+	require.Contains(t, out, "Sent")
+	changes := chat.DiscordTurn.Character.Changes()
+	require.Len(t, changes, 2)
+	require.Equal(t, []modeltypes.DiscordPromptEdit{{Find: "plainly and warmly.", Replace: "warmly and formally."}}, changes[1].PromptEdits)
 }
